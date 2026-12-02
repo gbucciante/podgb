@@ -30,3 +30,63 @@ In alternativa va bene GitHub Pages o qualsiasi hosting di file statici.
 - Alcuni podcast non permettono il download dal browser: in quel caso li ascolti in streaming.
 - Per leggere i feed che bloccano i browser, l'app passa da un servizio pubblico gratuito (allorigins, corsproxy). Se quei servizi sono giù, quei feed non si aggiornano.
 - Su iPhone l'audio in background funziona, ma iOS può fermare l'app se resta inattiva a lungo.
+
+## App Android (PodGB.apk) – v1.9: YouTube con NewPipe Extractor
+Solo nell'app Android (non nella versione browser):
+- In **Cerca** c'è il selettore **Podcast / YouTube**. Su YouTube trovi canali e video.
+- Tocca un **canale** e iscriviti come a un podcast: i nuovi video arrivano in Novità.
+- Il pulsante ▶ su un video YouTube ora **ascolta l'audio** nel player di PodGB (schermo spento, notifica, Android Auto). "Guarda" apre ancora il video.
+- I canali YouTube compaiono anche in **Android Auto**.
+- Solo streaming: i video YouTube non si scaricano.
+- Dal menu di un video YouTube: **Riproduci dopo questo**, **Aggiungi in coda**, **Aggiungi a playlist**.
+- **Playlist** (Coda → Playlist): crea, rinomina, elimina, riordina; "Riproduci tutto" mette la playlist in coda. Anche in Android Auto, cartella Playlist. Le playlist restano sul telefono (non vanno nella sincronizzazione Gist).
+- **Ricerca vocale in Android Auto**: "Ok Google, riproduci <nome> su PodGB". Cerca prima tra abbonamenti, coda e playlist, poi su YouTube. I risultati restano nella cartella "Ricerca: …".
+- **Ricerca scritta in Android Auto** (lente nella schermata di PodGB): stessi risultati della ricerca vocale.
+- **Telecomando del passeggero** (Abbonamenti → ⋮): il passeggero, con PodGB sul suo telefono, cerca con la tastiera e manda Ascolta / In coda / Pausa al telefono collegato all'auto via Bluetooth. I due telefoni vanno associati una volta dalle impostazioni Bluetooth.
+- **Precarico**: mentre un brano suona, il prossimo della coda o della playlist viene già caricato e parte subito. I link YouTube e i redirect dei podcast dei primi brani vengono preparati in anticipo.
+- **Importa da NewPipe: playlist e canali** (Abbonamenti → ⋮): in NewPipe Impostazioni → Backup e ripristino → Esporta database, poi scegli quel file .zip in PodGB. Importa le playlist locali, le playlist YouTube salvate (fino a 300 video l'una) e le iscrizioni.
+- **Importa canali da NewPipe** (Abbonamenti → ⋮): in NewPipe vai su Abbonamenti → ⋮ → Importa/Esporta → Esporta su file, poi scegli quel file .json in PodGB.
+
+Da sapere:
+- Serve Android 8.0 o più recente (prima bastava il 7.0).
+- YouTube cambia spesso il suo sito: se un giorno l'audio non parte più, serve aggiornare NewPipe Extractor e ricompilare.
+- I Termini di servizio di YouTube non permettono questo uso. È per uso personale, non va pubblicata su Google Play.
+
+## Novità v1.18: coda riorganizzata e audio YouTube più veloce
+- **Audio YouTube che parte subito**: YouTube rallenta di proposito chi scarica l'audio "tutto in una volta", ed è quello che faceva il player. Ora PodGB lo scarica a pezzi da 512 KB tramite un piccolo server interno al telefono: il primo pezzo arriva in un attimo e il buffer resta circa 5 MB (alcuni minuti) avanti. Se un link scade, l'app ne prende uno nuovo e riparte dal punto in cui era.
+- **Mettere in coda**: da YouTube (menu del video: "Aggiungi in coda (solo audio)" o "(da guardare)"), da una playlist (pulsante in coda su ogni riga) o da un podcast (menu dell'episodio).
+- **Riordinare la coda**: tieni premuto ⠿ a sinistra e trascina su o giù. Oppure **Ordina** per Tipo (Audio, Video, Podcast), Nome o Data; tocca di nuovo per invertire.
+- **Audio o Video**: sui video YouTube in coda tocca l'etichetta Audio/Video per scegliere se ascoltarlo o guardarlo. Quando tocca a un video e l'app è aperta, si apre il player video; a schermo spento o in Android Auto si ascolta l'audio.
+- **Play** in cima alla coda fa partire tutto, uno dopo l'altro.
+- **Finito = tolto dalla coda**, subito. Solo i brani segnati da tenere restano (vedi v1.20).
+
+## Novità v1.19: coda
+- **Ordina → Come inseriti**: rimette la coda nell'ordine in cui hai aggiunto i brani (tocca di nuovo per invertire).
+- **Azzera** (cestino in alto nella Coda): svuota la coda, azzera i brani ascoltati (tornano da ascoltare) oppure tutte e due le cose.
+- **Tieni premuto sul nome** di un brano in coda: "Non cancellarlo: lascialo in coda dopo l'ascolto" (icona a puntina). Dallo stesso menu: Riproduci ora, Sposta in cima, Togli dalla coda.
+
+## Novità v1.20: brani ascoltati
+- Un brano ascoltato (o un video visto) **si cancella da solo dalla coda**.
+- Fanno eccezione solo i brani con la **puntina** (tieni premuto sul nome): finiti, tornano in fondo alla coda segnati "Ascoltato" e la coda li salta, così non si ripetono all'infinito. Per riascoltarli toccali, oppure usa Azzera → "Azzera i brani ascoltati".
+- Tolta l'opzione generale "Gli elementi finiti restano in coda" e la sezione "Già ascoltati e visti": i brani con la puntina che erano lì tornano in coda.
+
+## Novità v1.21: player
+- **Svuota la coda** (cestino nella Coda → Azzera) toglie anche il brano in ascolto.
+- Nel player: **⟲ 10 s / ⟳ 10 s** (dalla v1.23 tutti i tasti stanno nella larghezza dello schermo; velocità fino a 2×). Tenendo premuto il numero diventa 15 e poi 30: il salto si fa quando alzi il dito.
+- **Brano precedente** e **brano successivo** ai lati. Col precedente, quello che stavi ascoltando torna in cima alla coda. Anche "indietro" in Android Auto e sulle cuffie torna al brano precedente.
+- **Elimina questo brano** (tocca due volte): lo toglie dal player, dalla coda e dai download; se stava suonando parte il prossimo della coda.
+- Corretto: il brano in ascolto non compare più anche nella lista "A seguire".
+
+## Novità v1.22: icona
+- Icona adattiva di Android: il cerchio (o la forma scelta dal telefono) è tutto verde, senza più il quadrato dentro il bordo bianco. Su Android 13+ funziona anche con le icone a tema.
+
+## Novità v1.24: link della sincronizzazione
+- Abbonamenti → ⋮ → Sincronizzazione: ora mostra il link del file su GitHub (un Gist privato, podgb-sync.json) con i pulsanti **Apri su GitHub** e **Copia link**. Lo vedi solo tu, entrando su GitHub con il tuo account.
+
+### Licenza
+L'app include NewPipe Extractor v0.27.1 (GPLv3), nanojson, jsoup (MIT), Rhino (MPL 2.0) e protobuf-javalite (BSD).
+Per questo l'APK è distribuito sotto **GPLv3**: se la dai a qualcuno, devi dargli anche i sorgenti (cartella `android-sorgente`).
+Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-sorgente/newpipe/` (patch, shim `J.java`, `Rewrite.java`, `prepara-newpipe.sh`).
+
+### Ricompilare
+`KS_PASS=<password in FIRMA.txt> ANDROID_JAR=<android-34.jar> D8_JAR=<r8.jar 3.1.14> ./build.sh`
