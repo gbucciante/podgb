@@ -369,3 +369,21 @@ body.has-remote { padding-top: 64px; }
 .sync-link .lbl { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .sync-link > a { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
 .sync-link .row-actions { margin: 4px 0 0; }
+
+/* Statistiche di ascolto (v1.25) */
+.stat-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.stat-tiles .tile { background: var(--surface-2); border-radius: 14px; padding: 12px; display: grid; gap: 2px; }
+.stat-tiles .tv { font-size: 20px; font-weight: 700; }
+.stat-tiles .tl { font-size: 12px; color: var(--muted); }
+.stat-range { margin: 4px 0 10px; }
+.bars { display: flex; align-items: stretch; gap: 3px; height: 140px; padding: 4px 0 18px; position: relative; }
+.bars .bar { flex: 1 1 0; min-width: 0; position: relative; display: flex; align-items: flex-end; }
+.bars .bf { display: block; width: 100%; min-height: 2px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.bars .bl { position: absolute; bottom: -16px; left: 0; right: 0; text-align: center; font-size: 10px; color: var(--muted); }
+.top-pods { list-style: none; padding: 0; margin: 6px 0 12px; display: grid; gap: 10px; }
+.top-pods li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+.top-pods .tp-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.top-pods .tp-v { color: var(--muted); font-size: 13px; }
+.top-pods .tp-b { grid-column: 1 / -1; height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.top-pods .tp-b span { display: block; height: 100%; background: var(--accent); }
+.hint svg { width: 14px; height: 14px; vertical-align: -2px; }

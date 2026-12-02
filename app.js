@@ -18,6 +18,8 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   queueAdd: '<path d="M3 6h12M3 12h12M3 18h7"/><path d="M18 14v7M14.5 17.5h7"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  chart: '<path d="M3 21h18"/><path d="M6 17v-5M11 17V6M16 17v-8M20 17v-3"/>',
+  volume: '<path d="M11 5 6 9H2v6h4l5 4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
   trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
   up: '<path d="m18 15-6-6-6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
@@ -223,9 +225,12 @@ const S = {
   playlists: [],     // [{id,name,items:[episode],t}]
   hist: [],          // brani ascoltati prima (per il tasto "precedente")
   qdone: [],         // vecchia sezione "già ascoltati" (v1.18-1.19), migrata in coda all'avvio
+  plRemoved: {},     // id playlist -> quando è stata eliminata (per la sincronizzazione)
+  stats: { days: {}, pods: {}, saved: 0, t: 0 }, // ascolto in questo browser (nell'app lo conta il player nativo)
+  statsAll: {},      // statistiche degli altri dispositivi, arrivate con la sincronizzazione
   sync: { token: '', gistId: '', last: 0, error: '' }
 };
-const KEYS = ['subs', 'eps', 'prog', 'queue', 'dl', 'cur', 'settings', 'removed', 'queueT', 'sync', 'playlists', 'qdone', 'hist'];
+const KEYS = ['subs', 'eps', 'prog', 'queue', 'dl', 'cur', 'settings', 'removed', 'queueT', 'sync', 'playlists', 'qdone', 'hist', 'plRemoved', 'stats', 'statsAll'];
 let applyingRemote = false, syncDirty = false;
 const dirty = new Set();
 let saveTimer;
@@ -233,7 +238,8 @@ function persist(...keys) {
   keys.forEach((k) => dirty.add(k));
   if (!applyingRemote) {
     if (keys.includes('queue')) { S.queueT = Date.now(); dirty.add('queueT'); }
-    if (keys.some((k) => ['subs', 'prog', 'queue', 'removed'].includes(k))) { syncDirty = true; scheduleSync(20000); }
+    if (keys.includes('playlists')) touchPlaylists();
+    if (keys.some((k) => ['subs', 'prog', 'queue', 'removed', 'playlists'].includes(k))) { syncDirty = true; scheduleSync(20000); }
   }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 400);
@@ -245,7 +251,22 @@ async function flush() {
   if (IS_APP && ks.some((k) => k !== 'settings')) syncNative();
   for (const k of ks) { try { await DB.set(k, S[k]); } catch (e) { console.warn('save', k, e); } }
 }
+/* Playlist: data di modifica per playlist e playlist eliminate, così la sincronizzazione sa quale versione tenere */
+const plSig = {};
+const plSigOf = (pl) => pl.name + '\n' + pl.items.map((e) => e.id).join('\n');
+function touchPlaylists(init) {
+  const now = Date.now(), seen = new Set();
+  for (const pl of S.playlists) {
+    seen.add(pl.id);
+    const sig = plSigOf(pl);
+    if (!init && plSig[pl.id] !== sig) { pl.t = now; if (S.plRemoved[pl.id]) delete S.plRemoved[pl.id]; }
+    plSig[pl.id] = sig;
+  }
+  for (const id of Object.keys(plSig)) if (!seen.has(id)) { delete plSig[id]; if (!init) { S.plRemoved[id] = now; dirty.add('plRemoved'); } }
+}
 function migrateQueue() {
+  if (!S.settings.devId) { S.settings.devId = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); dirty.add('settings'); }
+  touchPlaylists(true);
   if (S.settings.speed > 2) { S.settings.speed = 2; dirty.add('settings'); } // 2,5× e 3× tolte (v1.23)
   if (S.settings.keepQueue !== undefined) { delete S.settings.keepQueue; dirty.add('settings'); }
   if (S.qdone.length) { for (const e of S.qdone) if (qKept(e.id) && !S.queue.some((q) => q.id === e.id)) S.queue.push(e); S.qdone = []; dirty.add('qdone'); dirty.add('queue'); }
@@ -370,6 +391,7 @@ async function refreshAll(silent) {
   refreshing = false;
   persist('subs', 'eps');
   render();
+  autoDownload();
   if (!silent || fresh) toast(fresh ? `${fresh} ${fresh === 1 ? 'nuovo episodio' : 'nuovi episodi'}` : failed ? `Aggiornato, ${failed} feed non raggiungibili` : 'Tutto aggiornato');
 }
 
@@ -505,13 +527,37 @@ function skip(sec) {
   audio.currentTime = Math.max(0, Math.min((audio.duration || 1e9) - 1, audio.currentTime + sec));
   savePos();
 }
+/* Timer impostato nel player nativo (anche dall'avvio precedente) */
+function readNativeSleep() {
+  if (!IS_APP || !window.PodGBAndroid.sleepLeft || Date.now() - sleepSetAt < 3000) return;
+  const l = +window.PodGBAndroid.sleepLeft() || 0;
+  sleepAt = l > 0 ? Date.now() + l : l === -1 ? -1 : 0;
+}
+/* Salta i silenzi e voci più forti (solo nell'app Android) */
+const HAS_FX = IS_APP && !!window.PodGBAndroid.setAudioOpts;
+function setAudioOpt(k) {
+  S.settings[k] = !S.settings[k];
+  persist('settings');
+  window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
+  toast(k === 'boost' ? (S.settings.boost ? 'Voci più forti: attivo' : 'Voci più forti: spento') : (S.settings.skipSil ? 'Salto i silenzi' : 'Non salto più i silenzi'));
+  renderSheet();
+}
 function setSpeed(v) {
   S.settings.speed = v; audio.playbackRate = v; audio.defaultPlaybackRate = v;
   persist('settings'); renderSheet(); updateMini();
 }
+let sleepSetAt = 0;
 function setSleep(mins) {
-  clearTimeout(sleepTimer); sleepAt = 0;
-  if (IS_APP) window.PodGBAndroid.stopAfter(mins === -1);
+  clearTimeout(sleepTimer); sleepAt = 0; sleepSetAt = Date.now();
+  if (IS_APP) {
+    // nell'app il timer lo tiene il player di Android: funziona anche a schermo spento e abbassa piano il volume alla fine
+    if (window.PodGBAndroid.sleep) window.PodGBAndroid.sleep(mins); else window.PodGBAndroid.stopAfter(mins === -1);
+    if (mins > 0) { sleepAt = Date.now() + mins * 60000; toast(`Si ferma tra ${mins} minuti`); }
+    else if (mins === -1) { sleepAt = -1; toast('Si ferma alla fine dell\'episodio'); }
+    else toast('Timer disattivato');
+    renderSheet();
+    return;
+  }
   if (mins === -1) { sleepAt = -1; toast('Si ferma alla fine dell\'episodio'); }
   else if (mins > 0) {
     sleepAt = Date.now() + mins * 60000;
@@ -579,13 +625,32 @@ audio.addEventListener('ended', () => {
   if (sleepAt === -1) { sleepAt = 0; toast('Fine episodio: riproduzione in pausa'); finishCurrent(); return; }
   playNext();
 });
-let lastSave = 0, lastUi = 0;
+let lastSave = 0, lastUi = 0, lastStat = 0, statDirtyAt = 0;
+/* Statistiche nel browser: tempo reale di ascolto (nell'app le conta Android, anche a schermo spento) */
+function statTick() {
+  if (IS_APP) return;
+  const now = Date.now();
+  if (lastStat && !audio.paused && S.cur) addListen(S.cur, Math.min(now - lastStat, 5000) / 1000);
+  lastStat = audio.paused ? 0 : now;
+  if (statDirtyAt && now - statDirtyAt > 30000) { statDirtyAt = 0; persist('stats'); }
+}
+function addListen(ep, sec) {
+  const st = S.stats, day = dayKey(new Date());
+  st.days[day] = (st.days[day] || 0) + sec;
+  const k = ep.feed || 't:' + (ep.podTitle || '');
+  const p = st.pods[k] || (st.pods[k] = { n: ep.podTitle || '', s: 0 });
+  p.s += sec; p.n = ep.podTitle || p.n;
+  st.t = Date.now();
+  if (!statDirtyAt) statDirtyAt = Date.now();
+}
+const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 audio.addEventListener('timeupdate', () => {
+  statTick();
   const now = Date.now();
   if (now - lastSave > 5000) { lastSave = now; savePos(); }
   if (now - lastUi > 400) { lastUi = now; updateProgressUi(); }
 });
-['play', 'pause'].forEach((ev) => audio.addEventListener(ev, () => { savePos(); updateMini(); updatePlayIcons();
+['play', 'pause'].forEach((ev) => audio.addEventListener(ev, () => { statTick(); if (ev === 'pause' && statDirtyAt) { statDirtyAt = 0; persist('stats'); } savePos(); updateMini(); updatePlayIcons();
   if (!IS_APP && 'mediaSession' in navigator) navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing'; }));
 audio.addEventListener('loadedmetadata', updateProgressUi);
 audio.addEventListener('error', () => { if (audio.src) toast('Audio non disponibile: controlla la connessione'); });
@@ -643,6 +708,46 @@ async function downloadEp(ep) {
   }
   delete dlActive[ep.id]; render();
   toast('Download non riuscito: questo podcast non permette il download dal browser. Puoi comunque ascoltarlo in streaming.', 5000);
+}
+/* Download automatico dei nuovi episodi, solo con Wi-Fi. Nell'app lo fa Android (anche ad app chiusa, ogni 3 ore). */
+const autoOn = (feed) => !!(S.settings.autoDl && S.settings.autoDl[feed]);
+function toggleAutoDl(feed) {
+  const a = S.settings.autoDl = { ...(S.settings.autoDl || {}) };
+  if (a[feed]) delete a[feed]; else a[feed] = Date.now() - 3600000; // da ora in poi (con un'ora di margine)
+  persist('settings');
+  toast(a[feed] ? 'I nuovi episodi si scaricheranno da soli, solo con il Wi-Fi' : 'Download automatico spento');
+  if (IS_APP) { syncNative(); if (window.PodGBAndroid.autoDl) window.PodGBAndroid.autoDl(Object.keys(a).length > 0); if (a[feed]) autoDownload(); }
+  render();
+}
+let autoBusy = false;
+async function autoDownload() {
+  const auto = S.settings.autoDl || {};
+  if (!Object.keys(auto).length) return;
+  if (IS_APP) { if (window.PodGBAndroid.autoDlNow) setTimeout(() => window.PodGBAndroid.autoDlNow(), 2500); return; }
+  const c = navigator.connection;
+  if (autoBusy || navigator.onLine === false || (c && (c.type === 'cellular' || c.saveData))) return;
+  autoBusy = true;
+  const tried = S.settings.autoTried = S.settings.autoTried || {};
+  for (const [feed, since] of Object.entries(auto)) {
+    const eps = (S.eps[feed] || []).filter((e) => e.date > since && !isVideo(e) && !S.dl[e.id] && !tried[e.id] && !S.prog[e.id]?.done).slice(0, 2);
+    for (const e of eps) { tried[e.id] = Date.now(); persist('settings'); await downloadEp(e); }
+  }
+  const ids = Object.keys(tried);
+  if (ids.length > 300) { for (const id of ids.slice(0, ids.length - 200)) delete tried[id]; persist('settings'); }
+  autoBusy = false;
+}
+/* Episodi scaricati da Android in sottofondo: li aggiungo a "Scaricati" */
+function mergeAutoDownloads(items) {
+  if (!items) { try { items = JSON.parse(window.PodGBAndroid.autoDownloads ? window.PodGBAndroid.autoDownloads() : '[]'); } catch (e) { items = []; } }
+  let n = 0;
+  for (const it of items) {
+    if (!it || !it.id || S.dl[it.id]) continue;
+    const ep = findEp(it.id) || { id: it.id, feed: it.feed, podTitle: it.podTitle, title: it.title, url: it.url, type: it.type || 'audio/mpeg', date: it.date || 0, dur: it.dur || 0, image: it.image || '', desc: '', link: '' };
+    S.dl[it.id] = { size: it.size || 0, at: Date.now(), auto: 1, ep: { ...ep, podArt: artFor(ep) || it.art } };
+    n++;
+  }
+  if (n) { persist('dl'); render(); }
+  return n;
 }
 /* Cancella i download degli episodi già ascoltati, salvo quelli da tenere. */
 function cleanupListened() {
@@ -1320,10 +1425,14 @@ function renderSheet() {
     setTimeout(() => $('#rssUrl')?.focus(), 50);
     return;
   }
+  if (sheet.type === 'stats') {
+    el.innerHTML = `<div class="grabber"></div><h3>Statistiche di ascolto</h3>${statsHtml(sheet.range || 7)}`;
+    return;
+  }
   if (sheet.type === 'sync') {
     const sy = S.sync;
     el.innerHTML = sy.token ? `<div class="grabber"></div><h3>Sincronizzazione attiva</h3>
-      <div class="sub">Abbonamenti, posizioni di ascolto, episodi ascoltati e coda restano uguali su tutti i dispositivi collegati allo stesso account GitHub.</div>
+      <div class="sub">Abbonamenti, posizioni di ascolto, episodi ascoltati, coda, playlist e statistiche restano uguali su tutti i dispositivi collegati allo stesso account GitHub.</div>
       <p class="hint" id="syncStatus">${syncing ? 'Sincronizzo…' : sy.error ? esc(sy.error) : sy.last ? 'Ultima sincronizzazione: ' + new Date(sy.last).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : 'Mai sincronizzato'}</p>
       ${sy.gistId ? `<div class="sync-link"><span class="lbl">File di sincronizzazione su GitHub</span><a href="https://gist.github.com/${esc(sy.gistId)}" target="_blank" rel="noopener">gist.github.com/${esc(sy.gistId)}</a>
       <div class="row-actions"><a class="btn" href="https://gist.github.com/${esc(sy.gistId)}" target="_blank" rel="noopener">${icon('external')}Apri su GitHub</a><button class="btn ghost" data-action="copy-gist">${icon('file')}Copia link</button></div>
@@ -1364,6 +1473,7 @@ function renderSheet() {
     el.innerHTML = `<div class="grabber"></div><h3>Abbonamenti</h3><div class="menu">
       <button data-action="add-rss">${icon('rss')}Aggiungi feed RSS o canale YouTube</button>
       <button data-action="keep-all">${icon(S.settings.keepDl ? 'check' : 'trash')}${S.settings.keepDl ? 'Tengo i download dopo l\'ascolto (tocca per cambiare)' : 'Elimino i download dopo l\'ascolto (tocca per cambiare)'}</button>
+      <button data-action="stats-sheet">${icon('chart')}Statistiche di ascolto</button>
       <button data-action="sync-sheet">${icon('refresh')}Sincronizzazione${S.sync.token ? ' · attiva' : ''}</button>
       ${IS_APP && window.PodGBAndroid.btDevices ? `<button data-action="remote-sheet">${icon('headphones')}Telecomando del passeggero${S.settings.remoteHost ? ' · attivo' : remoteOn() ? ' · collegato' : ''}</button>` : ''}
       ${IS_APP && window.PodGBAndroid.pickNewPipeBackup ? `<button data-action="np-backup" data-close="1">${icon('upload')}Importa da NewPipe: playlist e canali (backup .zip)</button>` : ''}
@@ -1419,6 +1529,7 @@ function renderSheet() {
   if (sheet.type === 'pod-menu') {
     el.innerHTML = `<div class="grabber"></div><h3>${esc(subOf(sheet.feed)?.title || '')}</h3><div class="menu">
       <button data-action="refresh-one" data-feed="${esc(sheet.feed)}" data-close="1">${icon('refresh')}Aggiorna episodi</button>
+      ${(S.eps[sheet.feed] || []).some(isYt) ? '' : `<button data-action="auto-dl" data-feed="${esc(sheet.feed)}" data-close="1">${icon(autoOn(sheet.feed) ? 'check' : 'download')}${autoOn(sheet.feed) ? 'Scarico da solo i nuovi episodi (Wi-Fi) · tocca per spegnere' : 'Scarica da solo i nuovi episodi (solo Wi-Fi)'}</button>`}
       <button data-action="all-done" data-feed="${esc(sheet.feed)}" data-close="1">${icon('check')}Segna tutti come ascoltati</button>
       <button data-action="none-done" data-feed="${esc(sheet.feed)}" data-close="1">${icon('refresh')}Segna tutti come da ascoltare</button>
       <button data-action="copy-feed" data-feed="${esc(sheet.feed)}" data-close="1">${icon('rss')}Copia indirizzo del feed</button>
@@ -1426,11 +1537,64 @@ function renderSheet() {
     </div>`;
   }
 }
+/* Statistiche: somma di tutti i dispositivi sincronizzati */
+function allStats() {
+  const devs = { ...S.statsAll, [S.settings.devId]: myStats() };
+  const days = {}, pods = {};
+  let saved = 0;
+  for (const st of Object.values(devs)) {
+    for (const [d, v] of Object.entries(st.days || {})) days[d] = (days[d] || 0) + v;
+    for (const [k, p] of Object.entries(st.pods || {})) { const x = pods[k] || (pods[k] = { n: p.n, s: 0 }); x.s += p.s || 0; x.n = x.n || p.n; }
+    saved += st.saved || 0;
+  }
+  return { days, pods, saved, devs: Object.values(devs).filter((d) => Object.keys(d.days || {}).length).length };
+}
+const fmtHours = (sec) => { sec = Math.round(sec || 0); if (sec < 60) return sec ? `${sec} s` : '0 min'; const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; };
+function statsHtml(range) {
+  const st = allStats();
+  const now = new Date();
+  const sumDays = (n) => { let t = 0; for (let i = 0; i < n; i++) { const d = new Date(now); d.setDate(d.getDate() - i); t += st.days[dayKey(d)] || 0; } return t; };
+  const total = Object.values(st.days).reduce((a, b) => a + b, 0);
+  const first = Object.keys(st.days).sort()[0];
+  if (!total) return '<div class="empty">' + icon('chart') + '<h2>Ancora niente</h2><p>Ascolta qualcosa: qui vedrai quante ore ascolti ogni giorno e i podcast che segui di più.</p></div>';
+  // barre: 7 o 30 giorni, oppure 12 mesi
+  let bars = [];
+  if (range === 365) {
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const pre = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const v = Object.entries(st.days).filter(([k]) => k.startsWith(pre)).reduce((a, [, x]) => a + x, 0);
+      bars.push({ l: d.toLocaleDateString('it-IT', { month: 'narrow' }), t: d.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }), v });
+    }
+  } else {
+    for (let i = range - 1; i >= 0; i--) {
+      const d = new Date(now); d.setDate(d.getDate() - i);
+      bars.push({ l: range === 7 ? d.toLocaleDateString('it-IT', { weekday: 'narrow' }) : (i % 5 === 0 ? String(d.getDate()) : ''), t: d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }), v: st.days[dayKey(d)] || 0 });
+    }
+  }
+  const max = Math.max(...bars.map((b) => b.v), 60);
+  const top = Object.values(st.pods).filter((p) => p.s >= 60).sort((a, b) => b.s - a.s).slice(0, 6);
+  const topMax = top[0]?.s || 1;
+  const inRange = range === 365 ? bars.reduce((a, b) => a + b.v, 0) : sumDays(range);
+  return `<div class="stat-tiles">
+      <div class="tile"><span class="tv">${fmtHours(sumDays(1))}</span><span class="tl">Oggi</span></div>
+      <div class="tile"><span class="tv">${fmtHours(sumDays(7))}</span><span class="tl">Ultimi 7 giorni</span></div>
+      <div class="tile"><span class="tv">${fmtHours(sumDays(30))}</span><span class="tl">Ultimi 30 giorni</span></div>
+      <div class="tile"><span class="tv">${fmtHours(total)}</span><span class="tl">In tutto${first ? ' dal ' + dateFmtY.format(new Date(first + 'T12:00')) : ''}</span></div>
+    </div>
+    <div class="chips stat-range">${[[7, '7 giorni'], [30, '30 giorni'], [365, '12 mesi']].map(([r, l]) => `<button class="chip ${r === range ? 'on' : ''}" data-action="stats-range" data-r="${r}">${l}</button>`).join('')}</div>
+    <div class="bars" role="img" aria-label="Ascolto: ${fmtHours(inRange)} in totale">${bars.map((b) => `<div class="bar" title="${esc(b.t)}: ${fmtHours(b.v)}"><span class="bf" style="height:${Math.round((b.v / max) * 100)}%"></span><span class="bl">${b.l}</span></div>`).join('')}</div>
+    <p class="hint">${range === 365 ? 'Ultimi 12 mesi' : `Ultimi ${range} giorni`}: ${fmtHours(inRange)}, in media ${fmtHours(inRange / (range === 365 ? 365 : range))} al giorno.</p>
+    ${top.length ? `<div class="section-label">I più ascoltati</div><ul class="top-pods">${top.map((p) => `<li><span class="tp-n">${esc(p.n || 'Senza nome')}</span><span class="tp-v">${fmtHours(p.s)}</span><span class="tp-b"><span style="width:${Math.round((p.s / topMax) * 100)}%"></span></span></li>`).join('')}</ul>` : ''}
+    ${st.saved >= 1 ? `<p class="hint">${icon('fwd')} Tempo risparmiato saltando i silenzi: <b>${fmtHours(st.saved)}</b></p>` : ''}
+    ${st.devs > 1 ? `<p class="hint">Somma di ${st.devs} dispositivi sincronizzati.</p>` : ''}`;
+}
 const SPEEDS = [0.8, 1, 1.2, 1.5, 1.75, 2];
 function playerHtml() {
   const ep = S.cur;
   if (!ep) return '';
   const playing = !audio.paused && loadedId === ep.id;
+  if (IS_APP) readNativeSleep();
   const sleepLabel = sleepAt === -1 ? 'Fine episodio' : sleepAt > 0 ? `${Math.ceil((sleepAt - Date.now()) / 60000)} min` : 'Spento';
   return `<div class="grabber"></div><div class="player">
     ${artFor(ep) ? `<img class="big-art art" src="${esc(artFor(ep))}" alt="" data-title="${esc(ep.podTitle)}">` : phArt(ep.podTitle, 'big-art')}
@@ -1446,7 +1610,8 @@ function playerHtml() {
     <p class="hint skip-hint">Tieni premuto ⟲ o ⟳ per saltare 15 e poi 30 secondi.</p>
     <div class="row-actions del-row"><button class="btn ghost danger" data-action="del-cur">${icon('trash')}Elimina questo brano</button></div>
     <div class="opt-row"><span class="lbl">Velocità · ${String(S.settings.speed).replace('.', ',')}×</span><div class="chips">${SPEEDS.map((s) => `<button class="chip ${s === S.settings.speed ? 'on' : ''}" data-action="speed" data-v="${s}">${String(s).replace('.', ',')}×</button>`).join('')}</div></div>
-    <div class="opt-row"><span class="lbl">Timer di spegnimento · ${sleepLabel}</span><div class="chips">${[[0, 'Spento'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 ora'], [-1, 'Fine episodio']].map(([m, l]) => `<button class="chip ${(m === 0 && !sleepAt) || (m === -1 && sleepAt === -1) ? 'on' : ''}" data-action="sleep" data-m="${m}">${l}</button>`).join('')}</div></div>
+    ${HAS_FX ? `<div class="opt-row"><span class="lbl">Voce</span><div class="chips"><button class="chip ${S.settings.skipSil ? 'on' : ''}" data-action="fx" data-k="skipSil">${icon(S.settings.skipSil ? 'check' : 'fwd')}Salta i silenzi</button><button class="chip ${S.settings.boost ? 'on' : ''}" data-action="fx" data-k="boost">${icon(S.settings.boost ? 'check' : 'volume')}Voci più forti</button></div></div>` : ''}
+    <div class="opt-row"><span class="lbl" id="sleepLbl">Timer di spegnimento · ${sleepLabel}</span><div class="chips">${[[0, 'Spento'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 ora'], [90, '1 ora e mezza'], [-1, 'Fine episodio']].map(([m, l]) => `<button class="chip ${(m === 0 && !sleepAt) || (m === -1 && sleepAt === -1) ? 'on' : ''}" data-action="sleep" data-m="${m}">${l}</button>`).join('')}</div></div>
     ${S.queue.length ? `<div class="opt-row"><span class="lbl">A seguire</span><button class="pod-row" data-action="q-skip">${artImg(artFor(S.queue[0]), S.queue[0].podTitle, 's48')}<span class="meta"><span class="t">${esc(S.queue[0].title)}</span><span class="s">${esc(S.queue[0].podTitle)}${S.queue.length > 1 ? ` · e altri ${S.queue.length - 1}` : ''}</span></span>${icon('next')}</button></div>` : ''}
   </div>`;
 }
@@ -1731,6 +1896,10 @@ document.addEventListener('click', async (e) => {
     case 'next-track': { const n = nextInQueue(); if (n) { closeSheet(); playQueueItem(n); } break; }
     case 'del-cur': if (b.dataset.confirm) deleteCurrent(); else { b.dataset.confirm = '1'; b.classList.add('on'); b.innerHTML = icon('trash') + 'Tocca di nuovo per eliminare'; setTimeout(() => { if (b.isConnected) { delete b.dataset.confirm; b.classList.remove('on'); b.innerHTML = icon('trash') + 'Elimina questo brano'; } }, 3000); } break;
     case 'speed': setSpeed(+b.dataset.v); break;
+    case 'fx': setAudioOpt(b.dataset.k); break;
+    case 'auto-dl': toggleAutoDl(b.dataset.feed); break;
+    case 'stats-sheet': if (IS_APP) syncNow(false); openSheet({ type: 'stats' }); break;
+    case 'stats-range': sheet.range = +b.dataset.r; renderSheet(); break;
     case 'sleep': setSleep(+b.dataset.m); break;
   }
 });
@@ -1774,7 +1943,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && sheet) closeSheet();
   if (e.key === ' ' && !/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName) && S.cur) { e.preventDefault(); togglePlay(); }
 });
-setInterval(() => { if (sheet?.type === 'player' && sleepAt > 0) { const l = document.querySelector('.opt-row:nth-of-type(2) .lbl'); if (l) l.textContent = `Timer di spegnimento · ${Math.ceil((sleepAt - Date.now()) / 60000)} min`; } }, 20000);
+setInterval(() => { if (sheet?.type === 'player' && sleepAt > 0) { const l = $('#sleepLbl'); if (l) l.textContent = `Timer di spegnimento · ${Math.ceil((sleepAt - Date.now()) / 60000)} min`; } }, 20000);
 
 /* ---------- Installazione ---------- */
 let deferredInstall = null;
@@ -1804,6 +1973,7 @@ function syncNative() {
         queue: S.queue.map(slimEp),
         playlists: (S.playlists || []).map((pl) => ({ id: pl.id, name: pl.name, eps: pl.items.map(slimEp) })),
         dl: Object.values(S.dl).map((d) => slimEp(d.ep)),
+        auto: S.settings.autoDl || {},
         prog
       };
       window.PodGBAndroid.sync(JSON.stringify(lib));
@@ -1834,6 +2004,8 @@ window.__podgbNative = (type, d) => {
     render(); toast('Scaricato: disponibile offline');
     return;
   }
+  if (type === 'autodl') { const n = mergeAutoDownloads(d.items || []); if (n) toast(n === 1 ? 'Scaricato un nuovo episodio' : `Scaricati ${n} nuovi episodi`); return; }
+  if (type === 'sleep') { sleepAt = 0; toast('Timer scaduto: riproduzione in pausa'); renderSheet(); return; }
   if (type === 'dlfail') { delete dlActive[d.id]; render(); toast('Download non riuscito: riprova più tardi.', 4000); return; }
   audio._event(type, d || {});
 };
@@ -1888,8 +2060,17 @@ function syncPayload() {
     removed: S.removed,
     prog,
     queue: { t: S.queueT || 0, items: S.queue.map((e) => ({ ...slimEp(e), image: e.image || '', yt: e.yt || undefined })) },
+    playlists: S.playlists.map((pl) => ({ id: pl.id, name: pl.name, t: pl.t || 0, items: pl.items.map((e) => ({ ...slimEp(e), image: e.image || '', yt: e.yt || undefined })) })),
+    plRemoved: S.plRemoved,
+    stats: { ...S.statsAll, [S.settings.devId]: myStats() },
     speed: S.settings.speed
   };
+}
+/* Statistiche di questo dispositivo */
+function myStats() {
+  let st = S.stats;
+  if (IS_APP && window.PodGBAndroid.stats) { try { st = JSON.parse(window.PodGBAndroid.stats() || '{}'); } catch (e) { /* vuote */ } }
+  return { days: st.days || {}, pods: st.pods || {}, saved: st.saved || 0, t: st.t || 0, name: IS_APP ? 'App Android' : 'Browser' };
 }
 function mergeRemote(r) {
   if (!r || r.v !== 1) return [];
@@ -1908,12 +2089,29 @@ function mergeRemote(r) {
     const mine = S.prog[id];
     if (!mine || (p.t || 0) > (mine.t || 0)) S.prog[id] = { ...p };
   }
+  // playlist: vince la versione modificata per ultima; quelle eliminate spariscono ovunque
+  for (const [id, t] of Object.entries(r.plRemoved || {})) if (!S.plRemoved[id] || t > S.plRemoved[id]) S.plRemoved[id] = t;
+  let plChanged = false;
+  for (const rp of r.playlists || []) {
+    if ((S.plRemoved[rp.id] || 0) >= (rp.t || 0)) continue;
+    const mine = S.playlists.find((p) => p.id === rp.id);
+    const items = (rp.items || []).map((e) => ({ ...e, podArt: e.art }));
+    if (!mine) { S.playlists.push({ id: rp.id, name: rp.name, items, t: rp.t || 0 }); plChanged = true; }
+    else if ((rp.t || 0) > (mine.t || 0)) { Object.assign(mine, { name: rp.name, items, t: rp.t }); plChanged = true; }
+  }
+  const nPl = S.playlists.length;
+  S.playlists = S.playlists.filter((p) => !((S.plRemoved[p.id] || 0) >= (p.t || 0)));
+  if (plChanged || nPl !== S.playlists.length) { touchPlaylists(true); dirty.add('playlists'); dirty.add('plRemoved'); }
+  for (const [dev, st] of Object.entries(r.stats || {})) {
+    if (dev === S.settings.devId) continue;
+    if (!S.statsAll[dev] || (st.t || 0) > (S.statsAll[dev].t || 0)) { S.statsAll[dev] = st; dirty.add('statsAll'); }
+  }
   if (r.queue && (r.queue.t || 0) > (S.queueT || 0)) {
     S.queue = (r.queue.items || []).filter((e) => !S.cur || e.id !== S.cur.id).map((e) => ({ ...e, podArt: e.art }));
     S.queueT = r.queue.t;
   }
   const changed = before !== JSON.stringify(syncPayload());
-  if (changed) persist('subs', 'eps', 'prog', 'queue', 'removed', 'queueT');
+  if (changed) persist('subs', 'eps', 'prog', 'queue', 'removed', 'queueT', 'playlists', 'plRemoved', 'statsAll');
   applyingRemote = false;
   return { fresh, changed };
 }
@@ -1969,7 +2167,12 @@ setInterval(() => { if (!document.hidden) syncNow(false); }, 180000);
 
 (async function start() {
   await load(); migrateQueue();
-  if (IS_APP) restoreNative();
+  if (IS_APP) {
+    restoreNative(); readNativeSleep(); mergeAutoDownloads();
+    if (HAS_FX) window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
+    if (window.PodGBAndroid.autoDl) window.PodGBAndroid.autoDl(Object.keys(S.settings.autoDl || {}).length > 0);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { mergeAutoDownloads(); readNativeSleep(); } });
+  }
   if (IS_APP && S.settings.remoteHost && window.PodGBAndroid.remoteHost) window.PodGBAndroid.remoteHost(true);
   scheduleSync(1500);
   go(S.subs.length ? 'new' : 'search');
