@@ -504,7 +504,10 @@ async function playEp(ep) {
   if (S.cur && S.cur.id === ep.id && loadedId === ep.id) { togglePlay(); return; }
   if (S.cur && S.cur.id !== ep.id) { savePos(); pushHist(S.cur); }
   S.cur = { ...ep, podArt: artFor(ep) };
+  const at = S.queue.findIndex((e) => e.id === ep.id);
   S.queue = S.queue.filter((e) => e.id !== ep.id);
+  // "dal brano scelto in giù": dopo il brano scelto vengono quelli sotto, poi quelli che erano sopra
+  if (at > 0 && S.settings.qflow === 'down') S.queue = [...S.queue.slice(at), ...S.queue.slice(0, at)];
   if (S.prog[ep.id]?.done) S.prog[ep.id].done = false;
   persist('cur', 'queue', 'prog');
   updateMini(); render();
@@ -1238,6 +1241,7 @@ function renderQueue() {
     const arrow = (k) => (qSortLast === k ? (qSortDir[k] > 0 ? ' ↑' : ' ↓') : '');
     html += `<div class="row-actions q-head">${!S.cur || audio.paused ? `<button class="btn" data-action="q-play">${icon('play')}${S.cur ? 'Riprendi' : 'Play'}</button>` : `<button class="btn ghost" data-action="q-skip">${icon('next')}Passa al prossimo</button>`}</div>
     <div class="chips q-sort"><span class="q-sort-l">${icon('sort')}Ordina</span><button class="chip" data-action="q-sort" data-by="type">Tipo${arrow('type')}</button><button class="chip" data-action="q-sort" data-by="name">Nome${arrow('name')}</button><button class="chip" data-action="q-sort" data-by="date">Data${arrow('date')}</button><button class="chip" data-action="q-sort" data-by="added">Come inseriti${arrow('added')}</button></div>
+    <div class="chips q-flow"><span class="q-sort-l">${icon('list')}Quando scegli un brano</span><button class="chip ${S.settings.qflow === 'down' ? 'on' : ''}" data-action="q-flow" data-v="down">Continua dal brano scelto in giù</button><button class="chip ${S.settings.qflow !== 'down' ? 'on' : ''}" data-action="q-flow" data-v="top">Riparte dall'inizio della coda</button></div>
     <div class="section-label">A seguire</div>
     <div class="stat"><span>${S.queue.length} in coda · ${mix}</span><span>${tot ? 'Circa ' + fmtDur(tot) : ''}</span></div><ul class="list" id="qList">` + S.queue.map((e, i) => {
       epIndex.set(e.id, e);
@@ -1837,6 +1841,7 @@ document.addEventListener('click', async (e) => {
     case 'q-next': if (remoteOn()) remoteCmd('queue', sheetEp, true); else enqueue(sheetEp, true); break;
     case 'q-up': moveQ(+b.dataset.i, -1); break;
     case 'q-sort': sortQueue(b.dataset.by); break;
+    case 'q-flow': S.settings.qflow = b.dataset.v; persist('settings'); syncNative(); render(); toast(b.dataset.v === 'down' ? 'Dopo il brano scelto: quelli sotto, poi quelli sopra' : 'Dopo il brano scelto: si riparte dall\'inizio della coda'); break;
     case 'q-reset': openSheet({ type: 'q-reset' }); break;
     case 'q-reset-do': resetQueue(b.dataset.what); break;
     case 'q-keep': toggleKeep(b.dataset.id); break;
@@ -1974,6 +1979,7 @@ function syncNative() {
         playlists: (S.playlists || []).map((pl) => ({ id: pl.id, name: pl.name, eps: pl.items.map(slimEp) })),
         dl: Object.values(S.dl).map((d) => slimEp(d.ep)),
         auto: S.settings.autoDl || {},
+        qflow: S.settings.qflow || 'top',
         prog
       };
       window.PodGBAndroid.sync(JSON.stringify(lib));

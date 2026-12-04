@@ -83,6 +83,10 @@ Da sapere:
 ## Novità v1.24: link della sincronizzazione
 - Abbonamenti → ⋮ → Sincronizzazione: ora mostra il link del file su GitHub (un Gist privato, podgb-sync.json) con i pulsanti **Apri su GitHub** e **Copia link**. Lo vedi solo tu, entrando su GitHub con il tuo account.
 
+## Novità v1.26: lista di Android Auto
+
+Corretta la schermata nera con la rotella che gira quando da Android Auto si torna alla lista: ora Novità, Coda, Abbonamenti, Playlist e Scaricati si aprono di nuovo.
+
 ## Novità v1.25: timer, silenzi, download automatici, statistiche, widget
 - **Timer di spegnimento** (c'era già): nell'app ora lo gestisce Android, quindi funziona anche a schermo spento. Negli ultimi 10 secondi il volume si abbassa piano. Nuove durate: 5 minuti e 1 ora e mezza, oltre a "Fine episodio".
 - **Salta i silenzi** (player → Voce, solo app Android): PodGB ascolta in anticipo l'audio e salta le pause più lunghe di circa un secondo. Funziona con podcast scaricati, in streaming e audio YouTube. In streaming usa un po' più di dati, perché l'analisi legge l'audio fino a 3 minuti avanti.
@@ -91,6 +95,12 @@ Da sapere:
 - **Playlist sincronizzate**: con la sincronizzazione attiva, le playlist ora passano tra app e browser. Se modifichi la stessa playlist su due dispositivi vince l'ultima modifica; una playlist eliminata sparisce ovunque.
 - **Statistiche di ascolto** (Abbonamenti → ⋮ → Statistiche): oggi, ultimi 7 e 30 giorni, totale, grafico per giorno o per mese, i podcast più ascoltati e il tempo risparmiato saltando i silenzi. Con la sincronizzazione attiva somma tutti i dispositivi.
 - **Widget per la schermata Home**: tieni premuto sulla Home → Widget → PodGB. Mostra copertina e titolo dell'episodio, con indietro 15 s, play/pausa e avanti 30 s.
+
+## Novità v1.27: come scorre la coda
+- Nella Coda, sotto "Ordina", scegli cosa succede quando fai partire un brano dalla coda:
+  - **Continua dal brano scelto in giù**: dopo quello scelto suonano i brani sotto, poi quelli che erano sopra.
+  - **Riparte dall'inizio della coda** (come prima): dopo quello scelto si riparte dal primo della coda.
+- Vale anche quando scegli un brano della coda da Android Auto.
 
 ### Licenza
 L'app include NewPipe Extractor v0.27.1 (GPLv3), nanojson, jsoup (MIT), Rhino (MPL 2.0) e protobuf-javalite (BSD).
