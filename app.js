@@ -624,6 +624,13 @@ function finishCurrent() {
   persist('cur'); updateMini(); render();
 }
 audio.addEventListener('ended', () => {
+  if (!IS_APP && S.cur) {
+    if (repFor !== S.cur.id) { repFor = S.cur.id; repDone = 0; }
+    const n = qRep(S.cur.id);
+    if (sleepAt !== -1 && (n === 0 || repDone + 1 < n)) { repDone++; audio.currentTime = 0; audio.play().catch(() => {}); return; }
+    repFor = null; repDone = 0;
+  }
+  if (S.cur && S.settings.qrep?.[S.cur.id] > 1) { delete S.settings.qrep[S.cur.id]; persist('settings'); } // ripetizioni finite: torna normale
   if (S.cur) { const p = S.prog[S.cur.id] || (S.prog[S.cur.id] = {}); p.done = true; p.pos = 0; p.t = Date.now(); persist('prog'); finishedItem(S.cur); }
   if (IS_APP) { if (sleepAt === -1) sleepAt = 0; if (!nextInQueue()) finishCurrent(); else render(); return; } // il player nativo passa da solo al prossimo in coda
   if (sleepAt === -1) { sleepAt = 0; toast('Fine episodio: riproduzione in pausa'); finishCurrent(); return; }
@@ -803,6 +810,17 @@ function enqueue(ep, next, mode) {
 }
 /* Ordine di inserimento: sempre crescente, anche per più aggiunte nello stesso istante */
 let lastQAt = 0;
+/* Ripetizioni per brano: 1 (normale) … 9 volte, oppure 0 = all'infinito */
+const qRep = (id) => { const v = S.settings.qrep?.[id]; return v === 0 ? 0 : v > 1 ? v : 1; };
+const repLabel = (n) => (n === 0 ? '∞' : '×' + n);
+function setRep(id, n) {
+  const r = S.settings.qrep = { ...(S.settings.qrep || {}) };
+  if (n === 1) delete r[id]; else r[id] = n;
+  persist('settings'); syncNative(); render(); renderSheet();
+  toast(n === 1 ? 'Si ascolta una volta' : n === 0 ? 'Si ripete all\'infinito (usa ⏭ per passare al prossimo)' : `Si ascolta ${n} volte di fila`);
+}
+const repChips = (id) => `<div class="chips rep-chips">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button class="chip ${qRep(id) === n ? 'on' : ''}" data-action="q-rep" data-id="${esc(id)}" data-n="${n}">${n === 1 ? '1 volta' : repLabel(n)}</button>`).join('')}</div>`;
+let repDone = 0, repFor = null; // ripetizioni già fatte del brano in ascolto (versione browser)
 function nextQAt() { lastQAt = Math.max(Date.now(), lastQAt + 1, ...S.queue.map((e) => (e.qAt || 0) + 1)); return lastQAt; }
 /* Tipo in coda: Audio (YouTube solo audio), Video (YouTube da guardare), Podcast */
 const qType = (e) => (isYt(e) ? (e.qmode === 'video' ? 'video' : 'audio') : 'podcast');
@@ -1250,9 +1268,9 @@ function renderQueue() {
       const badge = t === 'podcast' ? `<span class="q-type t-podcast">${icon('rss')}Podcast</span>`
         : `<button class="q-type t-${t}" data-action="q-mode" data-i="${i}" aria-label="Cambia tra audio e video">${icon(Q_TYPES[t][1])}${Q_TYPES[t][0]}</button>`;
       const dn = !!S.prog[e.id]?.done;
-      return `<li class="q-item q-drag ${dn ? 'done' : ''}"><span class="q-grip" aria-label="Trascina per spostare" title="Trascina per spostare">${icon('grip')}</span>${artImg(artFor(e), e.podTitle, 's48')}<button class="body q-press" style="text-align:left" data-action="ep-sheet" data-id="${esc(e.id)}" data-i="${i}"><span class="t">${qKept(e.id) ? `<span class="q-kept" title="Resta in coda dopo l'ascolto">${icon('pin')}</span>` : ''}${esc(e.title)}</span><span class="s">${dn ? 'Ascoltato · ' : ''}${esc(e.podTitle)}${e.dur ? ' · ' + fmtDur(e.dur) : ''}${e.date ? ' · ' + fmtDate(e.date) : ''}</span></button>
+      return `<li class="q-item q-drag ${dn ? 'done' : ''}"><span class="q-grip" aria-label="Trascina per spostare" title="Trascina per spostare">${icon('grip')}</span>${artImg(artFor(e), e.podTitle, 's48')}<button class="body q-press" style="text-align:left" data-action="ep-sheet" data-id="${esc(e.id)}" data-i="${i}"><span class="t">${qRep(e.id) !== 1 ? `<span class="q-rep">${repLabel(qRep(e.id))}</span>` : ''}${qKept(e.id) ? `<span class="q-kept" title="Resta in coda dopo l'ascolto">${icon('pin')}</span>` : ''}${esc(e.title)}</span><span class="s">${dn ? 'Ascoltato · ' : ''}${esc(e.podTitle)}${e.dur ? ' · ' + fmtDur(e.dur) : ''}${e.date ? ' · ' + fmtDate(e.date) : ''}</span></button>
       <span class="q-tools">${badge}<button class="icon-btn" data-action="q-del" data-i="${i}" aria-label="Togli dalla coda">${icon('close')}</button></span></li>`;
-    }).join('') + '</ul><p class="hint">Tieni premuto ⠿ e trascina per spostare. Finito un brano sparisce dalla coda; tieni premuto sul nome per tenerlo (resta in fondo, segnato come ascoltato). Tocca Audio/Video per scegliere se un video YouTube si ascolta o si guarda.</p>';
+    }).join('') + '</ul><p class="hint">Tieni premuto ⠿ e trascina per spostare. Finito un brano sparisce dalla coda; tieni premuto sul nome per tenerlo (resta in fondo, segnato come ascoltato) o per scegliere quante volte ripeterlo. Tocca Audio/Video per scegliere se un video YouTube si ascolta o si guarda.</p>';
   }
   view.innerHTML = html;
   initQueueDrag();
@@ -1495,7 +1513,8 @@ function renderSheet() {
     const e = S.queue[i];
     if (!e) { closeSheet(); return; }
     const kept = qKept(e.id);
-    el.innerHTML = `<div class="grabber"></div><h3>${esc(e.title)}</h3><div class="sub">${esc(e.podTitle)} · ${Q_TYPES[qType(e)][0]}</div><div class="menu">
+    el.innerHTML = `<div class="grabber"></div><h3>${esc(e.title)}</h3><div class="sub">${esc(e.podTitle)} · ${Q_TYPES[qType(e)][0]}</div>
+      <div class="opt-row"><span class="lbl">Quante volte ascoltarlo</span>${repChips(e.id)}</div><div class="menu">
       <button data-action="q-keep" data-id="${esc(e.id)}" data-close="1">${icon('pin')}${kept ? 'Togli dalla coda dopo l\'ascolto' : 'Non cancellarlo: lascialo in coda dopo l\'ascolto'}</button>
       <button data-action="q-play-i" data-i="${i}" data-close="1">${icon('play')}Riproduci ora</button>
       ${i ? `<button data-action="q-top" data-i="${i}" data-close="1">${icon('up')}Sposta in cima</button>` : ''}
@@ -1651,6 +1670,7 @@ function playerHtml() {
     </div>
     <p class="hint skip-hint">Tieni premuto ⟲ o ⟳ per saltare 15 e poi 30 secondi.</p>
     <div class="row-actions del-row"><button class="btn ghost danger" data-action="del-cur">${icon('trash')}Elimina questo brano</button></div>
+    <div class="opt-row"><span class="lbl">Ripeti questo brano · ${qRep(ep.id) === 1 ? 'no' : repLabel(qRep(ep.id))}</span>${repChips(ep.id)}</div>
     <div class="opt-row"><span class="lbl">Velocità · ${String(S.settings.speed).replace('.', ',')}×</span><div class="chips">${SPEEDS.map((s) => `<button class="chip ${s === S.settings.speed ? 'on' : ''}" data-action="speed" data-v="${s}">${String(s).replace('.', ',')}×</button>`).join('')}</div></div>
     ${HAS_FX ? `<div class="opt-row"><span class="lbl">Voce</span><div class="chips"><button class="chip ${S.settings.skipSil ? 'on' : ''}" data-action="fx" data-k="skipSil">${icon(S.settings.skipSil ? 'check' : 'fwd')}Salta i silenzi</button><button class="chip ${S.settings.boost ? 'on' : ''}" data-action="fx" data-k="boost">${icon(S.settings.boost ? 'check' : 'volume')}Voci più forti</button></div></div>` : ''}
     <div class="opt-row"><span class="lbl" id="sleepLbl">Timer di spegnimento · ${sleepLabel}</span><div class="chips">${[[0, 'Spento'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 ora'], [90, '1 ora e mezza'], [-1, 'Fine episodio']].map(([m, l]) => `<button class="chip ${(m === 0 && !sleepAt) || (m === -1 && sleepAt === -1) ? 'on' : ''}" data-action="sleep" data-m="${m}">${l}</button>`).join('')}</div></div>
@@ -1881,6 +1901,7 @@ document.addEventListener('click', async (e) => {
     case 'q-next': if (remoteOn()) remoteCmd('queue', sheetEp, true); else enqueue(sheetEp, true); break;
     case 'q-up': moveQ(+b.dataset.i, -1); break;
     case 'q-sort': sortQueue(b.dataset.by); break;
+    case 'q-rep': setRep(b.dataset.id, +b.dataset.n); break;
     case 'q-flow': S.settings.qflow = b.dataset.v; persist('settings'); syncNative(); render(); toast(b.dataset.v === 'down' ? 'Dopo il brano scelto: quelli sotto, poi quelli sopra' : 'Dopo il brano scelto: si riparte dall\'inizio della coda'); break;
     case 'q-reset': openSheet({ type: 'q-reset' }); break;
     case 'q-reset-do': resetQueue(b.dataset.what); break;
@@ -2021,6 +2042,7 @@ function syncNative() {
         dl: Object.values(S.dl).map((d) => slimEp(d.ep)),
         auto: S.settings.autoDl || {},
         qflow: S.settings.qflow || 'top',
+        qrep: S.settings.qrep || {},
         prog
       };
       window.PodGBAndroid.sync(JSON.stringify(lib));

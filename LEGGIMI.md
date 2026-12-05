@@ -113,6 +113,11 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 ## Novità v1.30: spostare un brano tra playlist
 - In una playlist, il pulsante ≡→ su ogni brano apre "Sposta in un'altra playlist": scegli la playlist di arrivo (il brano va in fondo) oppure creane una nuova al volo. Se il brano c'è già nell'altra playlist, viene solo tolto da quella di partenza.
 
+## Novità v1.31: ripetere un brano
+- Per ogni brano scegli quante volte ascoltarlo di fila: 1 volta (normale), da ×2 a ×9, oppure ∞ (all'infinito).
+- Dalla Coda: tieni premuto sul nome del brano → "Quante volte ascoltarlo". Dal player: riga "Ripeti questo brano".
+- Nella coda il brano mostra l'etichetta ×3, ∞ ecc. Funziona anche a schermo spento e in Android Auto. Con ∞ si passa al prossimo con ⏭. Finite le ripetizioni l'impostazione torna a "1 volta".
+
 ### Licenza
 L'app include NewPipe Extractor v0.27.1 (GPLv3), nanojson, jsoup (MIT), Rhino (MPL 2.0) e protobuf-javalite (BSD).
 Per questo l'APK è distribuito sotto **GPLv3**: se la dai a qualcuno, devi dargli anche i sorgenti (cartella `android-sorgente`).
