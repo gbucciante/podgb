@@ -36,6 +36,7 @@ const ICONS = {
   sort: '<path d="M3 6h11M3 12h8M3 18h5"/><path d="M18 5v14M15 16l3 3 3-3"/>',
   prevT: '<path d="M6 5v14"/><path d="M19 5 9 12l10 7z"/>',
   nextT: '<path d="M18 5v14"/><path d="m5 5 10 7-10 7z"/>',
+  moveTo: '<path d="M4 6h10M4 12h7M4 18h7"/><path d="M14 15h7M18 11.5l3.5 3.5-3.5 3.5"/>',
   pin: '<path d="M12 17v5"/><path d="M9 3h6l-1 7 4 4H6l4-4z"/>',
   video: '<rect x="2" y="5" width="15" height="14" rx="2.5"/><path d="m17 10 5-3v10l-5-3z"/>',
   external: '<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>'
@@ -1309,7 +1310,7 @@ function renderPlaylist(v) {
     epIndex.set(e.id, e);
     const p = progOf(e);
     return `<li class="q-item ${p.done ? 'done' : ''}">${artImg(artFor(e), e.podTitle, 's48')}<button class="body" style="text-align:left" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="${i}"><span class="t">${esc(e.title)}</span><span class="s">${esc(e.podTitle)}${e.dur ? ' · ' + fmtDur(e.dur) : ''}${isYt(e) ? ' · YouTube' : ''}</span></button>
-      <span class="q-tools"><button class="icon-btn" data-action="pl-item-q" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Aggiungi in coda">${icon('queueAdd')}</button><button class="icon-btn" data-action="pl-up" data-pl="${esc(pl.id)}" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Sposta su">${icon('up')}</button><button class="icon-btn" data-action="pl-down" data-pl="${esc(pl.id)}" data-i="${i}" ${i < pl.items.length - 1 ? '' : 'disabled'} aria-label="Sposta giù">${icon('down')}</button><button class="icon-btn" data-action="pl-del" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Togli dalla playlist">${icon('close')}</button></span></li>`;
+      <span class="q-tools"><button class="icon-btn" data-action="pl-item-q" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Aggiungi in coda">${icon('queueAdd')}</button><button class="icon-btn" data-action="pl-up" data-pl="${esc(pl.id)}" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Sposta su">${icon('up')}</button><button class="icon-btn" data-action="pl-down" data-pl="${esc(pl.id)}" data-i="${i}" ${i < pl.items.length - 1 ? '' : 'disabled'} aria-label="Sposta giù">${icon('down')}</button><button class="icon-btn" data-action="pl-move" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Sposta in un'altra playlist">${icon('moveTo')}</button><button class="icon-btn" data-action="pl-del" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Togli dalla playlist">${icon('close')}</button></span></li>`;
   }).join('')}</ul>`;
   view.innerHTML = html;
 }
@@ -1343,6 +1344,17 @@ function plToQueue(pl) {
   for (const e of pl.items) if (e.id !== S.cur?.id) S.queue.push(plQueueItem(e));
   persist('queue', 'prog'); render();
   toast(`Playlist "${pl.name}" in coda: ${pl.items.filter((e) => e.id !== S.cur?.id).length} brani`);
+}
+/* Sposta un brano da una playlist a un'altra (in fondo); se c'è già, lo toglie solo dalla prima */
+function plMove(fromId, epId, toId) {
+  const from = plOf(fromId), to = plOf(toId);
+  const i = from ? from.items.findIndex((e) => e.id === epId) : -1;
+  if (i < 0 || !to || from === to) return;
+  const [ep] = from.items.splice(i, 1);
+  if (!to.items.some((e) => e.id === epId)) to.items.push(ep);
+  from.t = to.t = Date.now();
+  persist('playlists'); render();
+  toast(`Spostato in "${to.name}"`);
 }
 function plPlay(pl, i) {
   const items = pl.items;
@@ -1529,6 +1541,15 @@ function renderSheet() {
     el.innerHTML = `<div class="grabber"></div><h3>Aggiungi a playlist</h3><div class="sub">${esc(ep.title)}</div>
       <div class="menu">${S.playlists.map((pl) => { const has = pl.items.some((e) => e.id === ep.id); return `<button data-action="pl-addto" data-pl="${esc(pl.id)}" data-close="1" ${has ? 'disabled' : ''}>${icon(has ? 'check' : 'list')}${esc(pl.name)} · ${pl.items.length}${has ? ' · già presente' : ''}</button>`; }).join('')}</div>
       <form class="searchbox" id="plNewForm"><input id="plName" type="text" placeholder="Nuova playlist" autocomplete="off" enterkeyhint="done" aria-label="Nome della nuova playlist"><button class="btn" type="submit">${icon('plus')}Crea</button></form>`;
+    return;
+  }
+  if (sheet.type === 'pl-move') {
+    const src = plOf(sheet.pl), ep = src?.items.find((e) => e.id === sheet.id);
+    if (!ep) { closeSheet(); return; }
+    const others = S.playlists.filter((pl) => pl.id !== src.id);
+    el.innerHTML = `<div class="grabber"></div><h3>Sposta in un'altra playlist</h3><div class="sub">${esc(ep.title)} · da "${esc(src.name)}"</div>
+      <div class="menu">${others.length ? others.map((pl) => { const has = pl.items.some((e) => e.id === ep.id); return `<button data-action="pl-moveto" data-to="${esc(pl.id)}">${icon(has ? 'check' : 'moveTo')}${esc(pl.name)} · ${pl.items.length}${has ? ' (c\'è già: lo tolgo solo da qui)' : ''}</button>`; }).join('') : '<p class="hint">Non hai altre playlist: creane una qui sotto.</p>'}</div>
+      <form class="searchbox" id="plMoveForm"><input id="plName" type="text" placeholder="Nuova playlist" autocomplete="off" enterkeyhint="done" aria-label="Nome della nuova playlist"><button class="btn" type="submit">${icon('plus')}Crea e sposta</button></form>`;
     return;
   }
   if (sheet.type === 'pl-new') {
@@ -1835,6 +1856,8 @@ document.addEventListener('click', async (e) => {
     case 'pl-new': openSheet({ type: 'pl-new' }); break;
     case 'pl-open': push({ view: 'pl', id: b.dataset.pl }); break;
     case 'pl-menu': openSheet({ type: 'pl-menu', pl: b.dataset.pl }); break;
+    case 'pl-move': { const pl = plOf(b.dataset.pl); const e = pl?.items[+b.dataset.i]; if (e) openSheet({ type: 'pl-move', pl: pl.id, id: e.id }); break; }
+    case 'pl-moveto': { const mv = sheet; if (mv?.type === 'pl-move') { closeSheet(); plMove(mv.pl, mv.id, b.dataset.to); } break; }
     case 'pl-pick': if (sheetEp) openSheet({ type: 'pl-pick', ep: sheetEp }); break;
     case 'pl-addto': { const pl = plOf(b.dataset.pl); if (pl && sheetEp) plAdd(pl, sheetEp); render(); break; }
     case 'pl-play': { const pl = plOf(b.dataset.pl); if (pl && remoteOn()) { const i = +b.dataset.i || 0; remoteCmd('play', pl.items[i]); pl.items.slice(i + 1).forEach((e) => remoteCmd('queue', e, false, true)); } else if (pl) plPlay(pl, +b.dataset.i || 0); break; }
@@ -1937,6 +1960,7 @@ document.querySelectorAll('[data-icon]').forEach((el) => { el.outerHTML = icon(e
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   if (e.target.id === 'searchForm') doSearch($('#q').value);
+  if (e.target.id === 'plMoveForm') { const mv = sheet; const pl = plCreate($('#plName').value, null); if (pl && mv?.type === 'pl-move') { closeSheet(); plMove(mv.pl, mv.id, pl.id); } }
   if (e.target.id === 'plNewForm') { const ep = sheet?.type === 'pl-pick' ? sheet.ep : null; if (plCreate($('#plName').value, ep)) { closeSheet(); render(); } }
   if (e.target.id === 'plRenameForm') { const pl = plOf(sheet?.pl); const n = $('#plRename').value.trim(); if (pl && n) { pl.name = n; pl.t = Date.now(); persist('playlists'); closeSheet(); render(); toast('Playlist rinominata'); } }
   if (e.target.id === 'rssForm') addByUrl($('#rssUrl').value);

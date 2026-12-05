@@ -110,6 +110,9 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 - "Aggiungi in coda" di una playlist ora mette **tutti** i suoi brani in fondo alla coda, nell'ordine della playlist: anche quelli già ascoltati (tornano da ascoltare) e quelli che erano già in coda (vengono spostati). Prima i brani già sentiti venivano saltati e la coda ripartiva da brani rimasti da prima.
 - Lo stesso vale quando fai partire una playlist, anche da Android Auto.
 
+## Novità v1.30: spostare un brano tra playlist
+- In una playlist, il pulsante ≡→ su ogni brano apre "Sposta in un'altra playlist": scegli la playlist di arrivo (il brano va in fondo) oppure creane una nuova al volo. Se il brano c'è già nell'altra playlist, viene solo tolto da quella di partenza.
+
 ### Licenza
 L'app include NewPipe Extractor v0.27.1 (GPLv3), nanojson, jsoup (MIT), Rhino (MPL 2.0) e protobuf-javalite (BSD).
 Per questo l'APK è distribuito sotto **GPLv3**: se la dai a qualcuno, devi dargli anche i sorgenti (cartella `android-sorgente`).
