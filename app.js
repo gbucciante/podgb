@@ -1328,11 +1328,28 @@ function plAdd(pl, ep) {
   pl.items.push({ ...ep, podArt: artFor(ep) }); pl.t = Date.now();
   persist('playlists'); toast(`Aggiunto a "${pl.name}"`);
 }
+/* Elemento di playlist pronto per la coda: torna "da ascoltare", con ordine di inserimento e tipo audio/video */
+function plQueueItem(e) {
+  if (S.prog[e.id]?.done) S.prog[e.id] = { ...S.prog[e.id], done: false, pos: 0, t: Date.now() };
+  dropDone(e.id);
+  const item = { ...e, podArt: artFor(e), qAt: nextQAt() };
+  if (isYt(e)) item.qmode = e.qmode || (YT_NATIVE ? 'audio' : 'video'); else delete item.qmode;
+  return item;
+}
+/* Rimanda una playlist in coda: tutti i suoi brani, nell'ordine della playlist, in fondo alla coda (anche quelli già ascoltati o già in coda) */
+function plToQueue(pl) {
+  const ids = new Set(pl.items.map((e) => e.id));
+  S.queue = S.queue.filter((e) => !ids.has(e.id));
+  for (const e of pl.items) if (e.id !== S.cur?.id) S.queue.push(plQueueItem(e));
+  persist('queue', 'prog'); render();
+  toast(`Playlist "${pl.name}" in coda: ${pl.items.filter((e) => e.id !== S.cur?.id).length} brani`);
+}
 function plPlay(pl, i) {
   const items = pl.items;
   if (!items[i]) return;
-  S.queue = items.slice(i + 1).map((e) => ({ ...e }));
-  for (const e of items.slice(i)) if (S.prog[e.id]?.done) S.prog[e.id] = { ...S.prog[e.id], done: false, pos: 0, t: Date.now() };
+  S.queue = [];
+  S.queue = items.slice(i + 1).map(plQueueItem);
+  plQueueItem(items[i]);
   persist('queue', 'prog');
   playEp(items[i]);
   if (S.queue.length) toast(`Playlist "${pl.name}": ${S.queue.length} in coda dopo questo`);
@@ -1827,7 +1844,7 @@ document.addEventListener('click', async (e) => {
     case 'remote-connect': if (window.PodGBAndroid.btPermission()) { remote = { state: 'connecting', name: b.dataset.name }; window.PodGBAndroid.remoteConnect(b.dataset.addr); paintRemote(); renderSheet(); } else toast('Concedi il permesso "Dispositivi nelle vicinanze" e riprova', 4000); break;
     case 'remote-close': window.PodGBAndroid.remoteClose(); remote = { state: 'off' }; paintRemote(); renderSheet(); break;
     case 'remote-btn': remoteCmd(b.dataset.cmd); break;
-    case 'pl-queue': { const pl = plOf(b.dataset.pl); if (pl) { const ids = new Set(S.queue.map((e) => e.id)); for (const e of pl.items) if (!ids.has(e.id) && e.id !== S.cur?.id) S.queue.push({ ...e, qAt: nextQAt() }); persist('queue'); render(); toast('Playlist aggiunta in coda'); } break; }
+    case 'pl-queue': { const pl = plOf(b.dataset.pl); if (pl) plToQueue(pl); break; }
     case 'pl-up': case 'pl-down': { const pl = plOf(b.dataset.pl); const i = +b.dataset.i, j = i + (a === 'pl-up' ? -1 : 1); if (pl && pl.items[j]) { [pl.items[i], pl.items[j]] = [pl.items[j], pl.items[i]]; pl.t = Date.now(); persist('playlists'); render(); } break; }
     case 'pl-del': { const pl = plOf(b.dataset.pl); if (pl) { pl.items.splice(+b.dataset.i, 1); pl.t = Date.now(); persist('playlists'); render(); } break; }
     case 'pl-clean': { const pl = plOf(b.dataset.pl); if (pl) { const n = pl.items.length; pl.items = pl.items.filter((e) => !progOf(e).done); persist('playlists'); render(); toast(`Tolti ${n - pl.items.length} elementi`); } break; }
@@ -2000,7 +2017,8 @@ window.__podgbNative = (type, d) => {
   if (remoteEvent(type, d)) return;
   if (type === 'videonext' && d.ep) { const e = S.queue.find((q) => q.id === d.ep.id) || findEp(d.ep.id) || d.ep; playQueueItem({ ...e, qmode: 'video' }); return; }
   if (type === 'npbackup') { importNewPipeBackup(d || {}); return; }
-  if (type === 'queue') { S.queue = (d.items || []).map((e) => findEp(e.id) || e); applyingRemote = true; persist('queue'); applyingRemote = false; render(); return; }
+  if (type === 'queue') { if (d.fresh) for (const e of d.items || []) if (S.prog[e.id]?.done) S.prog[e.id] = { ...S.prog[e.id], done: false, pos: 0, t: Date.now() };
+    S.queue = (d.items || []).map((e) => findEp(e.id) || e); applyingRemote = true; persist('queue'); if (d.fresh) persist('prog'); applyingRemote = false; render(); return; }
   if (type === 'ytsearch') { const f = ytCalls[d.cb]; if (f) f(d); return; }
   if (type === 'dlprogress') { dlActive[d.id] = d.pct; paintDl(d.id); return; }
   if (type === 'dldone') {

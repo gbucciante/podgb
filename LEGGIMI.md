@@ -65,6 +65,10 @@ Da sapere:
 - **Azzera** (cestino in alto nella Coda): svuota la coda, azzera i brani ascoltati (tornano da ascoltare) oppure tutte e due le cose.
 - **Tieni premuto sul nome** di un brano in coda: "Non cancellarlo: lascialo in coda dopo l'ascolto" (icona a puntina). Dallo stesso menu: Riproduci ora, Sposta in cima, Togli dalla coda.
 
+## Novità v1.28: coda in Android Auto
+
+Nel player di Android Auto la riga piccola sotto il titolo mostra il brano successivo, i minuti totali della coda e quelli che restano (alla velocità attuale). Il pulsante della coda in alto a destra apre la lista dei prossimi episodi, con gli stessi minuti nel titolo.
+
 ## Novità v1.20: brani ascoltati
 - Un brano ascoltato (o un video visto) **si cancella da solo dalla coda**.
 - Fanno eccezione solo i brani con la **puntina** (tieni premuto sul nome): finiti, tornano in fondo alla coda segnati "Ascoltato" e la coda li salta, così non si ripetono all'infinito. Per riascoltarli toccali, oppure usa Azzera → "Azzera i brani ascoltati".
@@ -101,6 +105,10 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
   - **Continua dal brano scelto in giù**: dopo quello scelto suonano i brani sotto, poi quelli che erano sopra.
   - **Riparte dall'inizio della coda** (come prima): dopo quello scelto si riparte dal primo della coda.
 - Vale anche quando scegli un brano della coda da Android Auto.
+
+## Novità v1.29: playlist rimandata in coda
+- "Aggiungi in coda" di una playlist ora mette **tutti** i suoi brani in fondo alla coda, nell'ordine della playlist: anche quelli già ascoltati (tornano da ascoltare) e quelli che erano già in coda (vengono spostati). Prima i brani già sentiti venivano saltati e la coda ripartiva da brani rimasti da prima.
+- Lo stesso vale quando fai partire una playlist, anche da Android Auto.
 
 ### Licenza
 L'app include NewPipe Extractor v0.27.1 (GPLv3), nanojson, jsoup (MIT), Rhino (MPL 2.0) e protobuf-javalite (BSD).
