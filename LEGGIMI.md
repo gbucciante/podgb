@@ -127,7 +127,8 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 
 ## Novità v1.33: anteprima dei brani
 - In Coda e in ogni playlist c'è la riga **Anteprima**: scegli 10, 15, 20, 30, 40 o 60 secondi e tocca **Avvia anteprima**.
-- Di ogni brano senti quei secondi partendo da 0:10, con 3 s di dissolvenza in entrata e 2 s in uscita, poi passa da solo al successivo, fino alla fine della coda o della playlist.
+- Nella riga **Parti da** scegli da dove inizia ogni brano: dall'inizio, 0:10 (predefinito), 0:15, 0:20, 0:30, 0:40 o 1:00 (v1.34).
+- Di ogni brano senti quei secondi partendo da lì, con 3 s di dissolvenza in entrata e 2 s in uscita, poi passa da solo al successivo, fino alla fine della coda o della playlist.
 - **Ascolta tutto** (nel player, e in Android Auto) fa sentire intero il brano in corso; finito quello, l'anteprima riprende col successivo. **Ferma anteprima** torna all'ascolto normale.
 - L'anteprima non cambia il punto di ascolto e non segna i brani come ascoltati. Come sempre, i brani già passati escono dalla coda (le playlist restano intatte).
 

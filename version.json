@@ -1,6 +1,6 @@
 {
- "versionCode": 34,
- "versionName": "1.33",
- "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=34",
- "notes": "Anteprima: in Coda e nelle playlist ascolti 10-60 secondi di ogni brano, con dissolvenze, e passi al successivo. Tocca 'Ascolta tutto' per sentire un brano intero."
+ "versionCode": 35,
+ "versionName": "1.34",
+ "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=35",
+ "notes": "Anteprima: ora scegli anche da che secondo parte ogni brano (inizio, 0:10, 0:15, 0:20, 0:30, 0:40, 1:00)."
 }

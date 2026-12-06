@@ -499,7 +499,7 @@ async function loadIntoAudio(ep) {
     audio.addEventListener('loadedmetadata', ok); audio.addEventListener('error', ok);
     setTimeout(ok, 8000);
   });
-  if (previewing()) { audio.currentTime = Math.min(10, Math.max(0, (audio.duration || 20) - 5)); audio.volume = 0; prevFrom = -1; }
+  if (previewing()) { audio.currentTime = Math.min(previewFrom(), Math.max(0, (audio.duration || 1e9) - 5)); audio.volume = 0; prevFrom = -1; }
   else if (start > 3 && (!audio.duration || start < audio.duration - 3)) audio.currentTime = start;
   audio.playbackRate = S.settings.speed;
 }
@@ -1386,13 +1386,15 @@ function onUpdateInfo(d) {
 }
 /* ---------- Anteprima: tot secondi di ogni brano della coda (da 0:10, fade in 3 s, fade out 2 s) ---------- */
 const PREVIEW_SECS = [10, 15, 20, 30, 40, 60];
+const PREVIEW_FROM = [0, 10, 15, 20, 30, 40, 60];
+function previewFrom() { return PREVIEW_FROM.includes(S.settings.previewFrom) ? S.settings.previewFrom : 10; }
 const pv = { sec: 0, full: '' };
 let prevFrom = -1, prevTimer = 0;
 const previewing = () => pv.sec > 0 && !!S.cur && S.cur.id !== pv.full;
 function previewSec() { return PREVIEW_SECS.includes(S.settings.previewSec) ? S.settings.previewSec : 15; }
 function startPreview(pl) {
   pv.sec = previewSec(); pv.full = '';
-  if (IS_APP) window.PodGBAndroid.preview(pv.sec);
+  if (IS_APP) { if (window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(previewFrom()); window.PodGBAndroid.preview(pv.sec); }
   if (pl) { plPlay(pl, 0); }
   else {
     const first = nextInQueue();
@@ -1433,6 +1435,7 @@ if (!IS_APP) prevTimer = setInterval(() => {
   audio.volume = v;
 }, 100);
 const previewChips = (pl) => `<div class="chips q-prev"><span class="q-sort-l">${icon('headphones')}Anteprima</span>${PREVIEW_SECS.map((n) => `<button class="chip ${previewSec() === n ? 'on' : ''}" data-action="prev-sec" data-n="${n}">${n} s</button>`).join('')}
+  </div><div class="chips q-prev"><span class="q-sort-l">${icon('fwd')}Parti da</span>${PREVIEW_FROM.map((n) => `<button class="chip ${previewFrom() === n ? 'on' : ''}" data-action="prev-from" data-n="${n}">${n === 60 ? '1:00' : n ? '0:' + String(n).padStart(2, '0') : 'inizio'}</button>`).join('')}
   ${pv.sec ? `<button class="chip on prev-stop" data-action="prev-stop">${icon('close')}Ferma anteprima</button>` : `<button class="chip prev-go" data-action="prev-go" ${pl ? `data-pl="${esc(pl.id)}"` : ''}>${icon('play')}Avvia anteprima</button>`}</div>`;
 function plMove(fromId, epId, toId) {
   const from = plOf(fromId), to = plOf(toId);
@@ -1982,6 +1985,7 @@ document.addEventListener('click', async (e) => {
     case 'q-up': moveQ(+b.dataset.i, -1); break;
     case 'q-sort': sortQueue(b.dataset.by); break;
     case 'prev-sec': S.settings.previewSec = +b.dataset.n; persist('settings'); if (pv.sec) { pv.sec = +b.dataset.n; if (IS_APP) window.PodGBAndroid.preview(pv.sec); } render(); renderSheet(); break;
+    case 'prev-from': S.settings.previewFrom = +b.dataset.n; persist('settings'); if (IS_APP && window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(+b.dataset.n); render(); renderSheet(); break;
     case 'prev-go': { const pl = b.dataset.pl ? plOf(b.dataset.pl) : null; startPreview(pl); break; }
     case 'prev-stop': stopPreview(); break;
     case 'prev-full': listenFull(); break;
@@ -2328,7 +2332,7 @@ setInterval(() => { if (!document.hidden) syncNow(false); }, 180000);
 (async function start() {
   await load(); migrateQueue();
   if (IS_APP) {
-    restoreNative(); readNativeSleep(); mergeAutoDownloads();
+    restoreNative(); readNativeSleep(); mergeAutoDownloads(); if (window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(previewFrom());
     setTimeout(() => autoCheckUpdate(), 4000);
     if (HAS_FX) window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
     if (window.PodGBAndroid.autoDl) window.PodGBAndroid.autoDl(Object.keys(S.settings.autoDl || {}).length > 0);
