@@ -1390,11 +1390,11 @@ function onUpdateInfo(d) {
   openSheet({ type: 'update' });
 }
 /* ---------- Anteprima: tot secondi di ogni brano della coda (da 0:10, fade in 3 s, fade out 2 s) ---------- */
-const PREVIEW_SECS = [10, 15, 20, 30, 40, 60];
+const PREVIEW_SECS = [10, 15, 20, 30, 40, 60, 90, 120];
 const PREVIEW_FROM = [0, 10, 15, 20, 30, 40, 60];
 const PREVIEW_MIX = ['fade', 'cross'];
 function previewMix() { return PREVIEW_MIX.includes(S.settings.previewMix) ? S.settings.previewMix : 'fade'; }
-const mixLabel = (m) => (m === 'cross' ? 'Dissolvenza incrociata' : 'Fade in / out');
+const mixLabel = (m) => (m === 'cross' ? 'Dissolvenza' : 'Fade in / out');
 function previewFrom() { return PREVIEW_FROM.includes(S.settings.previewFrom) ? S.settings.previewFrom : 10; }
 const pv = { sec: 0, full: '' };
 let prevFrom = -1, prevTimer = 0;
@@ -1436,7 +1436,7 @@ function previewSkipBad() {
   if (next) { toast('Anteprima: "' + bad + '" non parte, passo al successivo'); playQueueItem(next); }
   else { audio.pause(); stopPreview(true); toast('Anteprima finita: "' + bad + '" non parte ed era l\'ultimo'); }
 }
-/* versione browser, dissolvenza incrociata: il brano vecchio continua su un secondo <audio> e sfuma in 3 s */
+/* versione browser, dissolvenza incrociata: il brano vecchio continua su un secondo <audio> e sfuma in 4 s */
 let fadeEl = null, fadeT0 = 0, fadeV0 = 1;
 function killFade() { if (fadeEl) { try { fadeEl.pause(); fadeEl.removeAttribute('src'); fadeEl.load(); } catch (e) { /* ignora */ } fadeEl = null; } }
 function crossOut() {
@@ -1448,7 +1448,7 @@ function crossOut() {
 }
 if (!IS_APP) setInterval(() => {
   if (!fadeEl) return;
-  const v = fadeV0 * (1 - (Date.now() - fadeT0) / 3000);
+  const v = fadeV0 * (1 - (Date.now() - fadeT0) / 4000);
   if (v <= 0) killFade(); else fadeEl.volume = v;
 }, 80);
 /* versione browser: il player è <audio>, il tempo e il volume li gestisce questo timer */
@@ -1463,7 +1463,8 @@ if (!IS_APP) prevTimer = setInterval(() => {
   if (prevFrom < 0) prevFrom = audio.currentTime;
   const rel = audio.currentTime - prevFrom, len = pv.sec;
   let v = 1;
-  if (rel < 3) v = Math.max(0, rel / 3);
+  const fin = previewMix() === 'cross' ? 4 : 3;
+  if (rel < fin) v = Math.max(0, rel / fin);
   if (rel >= len) {
     prevFrom = -1;
     const next = nextInQueue();
@@ -1478,7 +1479,7 @@ const fromLabel = (n) => (n === 60 ? '1:00' : n ? '0:' + String(n).padStart(2, '
 let ddOpen = null; // menu a discesa aperto: 'sec' | 'from' | null
 const ddMenu = (key, label, ic, cur, opts, action, fmt) => `<div class="dd ${ddOpen === key ? 'open' : ''}"><span class="q-sort-l">${icon(ic)}${label}</span><span class="dd-wrap"><button class="dd-btn" data-action="dd" data-dd="${key}" aria-haspopup="listbox" aria-expanded="${ddOpen === key}">${fmt(cur)}${icon('down')}</button>${ddOpen === key ? `<div class="dd-list" role="listbox">${opts.map((n) => `<button class="dd-opt ${n === cur ? 'on' : ''}" role="option" aria-selected="${n === cur}" data-action="${action}" data-n="${n}">${fmt(n)}</button>`).join('')}</div>` : ''}</span></div>`;
 const previewChips = (pl) => `<div class="chips q-prev">${ddMenu('sec', 'Anteprima', 'headphones', previewSec(), PREVIEW_SECS, 'prev-sec', (n) => n + ' s')}${ddMenu('from', 'Parti da', 'fwd', previewFrom(), PREVIEW_FROM, 'prev-from', fromLabel)}${ddMenu('mix', 'Transizione', 'mix', previewMix(), PREVIEW_MIX, 'prev-mix', mixLabel)}
-  ${pv.sec ? `<button class="chip on prev-stop" data-action="prev-stop">${icon('close')}Ferma anteprima</button>` : `<button class="chip prev-go" data-action="prev-go" ${pl ? `data-pl="${esc(pl.id)}"` : ''}>${icon('play')}Avvia anteprima</button>`}</div>`;
+  ${pv.sec ? `<button class="chip on prev-stop" data-action="prev-stop">${icon('close')}Stop anteprima</button>` : `<button class="chip prev-go" data-action="prev-go" ${pl ? `data-pl="${esc(pl.id)}"` : ''}>${icon('play')}Avvia anteprima</button>`}</div>`;
 function plMove(fromId, epId, toId) {
   const from = plOf(fromId), to = plOf(toId);
   const i = from ? from.items.findIndex((e) => e.id === epId) : -1;
@@ -1792,7 +1793,7 @@ function playerHtml() {
       <button class="icon-btn skip-hold" data-action="skiph" data-dir="1" aria-label="Avanti di 10 secondi (tieni premuto per 15 o 30)">${icon('fwd')}<span class="skip-n">10</span></button>
       <button class="icon-btn" data-action="next-track" ${nextInQueue() ? '' : 'disabled'} aria-label="Brano successivo">${icon('nextT')}</button>
     </div>
-    ${pv.sec ? `<div class="prev-box"><span>${previewing() ? `Anteprima: ${pv.sec} secondi per brano` : 'Ascolti tutto questo brano, poi riparte l\'anteprima'}</span><div class="row-actions">${previewing() ? `<button class="btn" data-action="prev-full">${icon('play')}Ascolta tutto</button>` : ''}<button class="btn ghost" data-action="prev-stop">${icon('close')}Ferma anteprima</button></div></div>` : ''}
+    ${pv.sec ? `<div class="prev-box"><span>${previewing() ? `Anteprima: ${pv.sec} secondi per brano` : 'Ascolti tutto questo brano, poi riparte l\'anteprima'}</span><div class="row-actions">${previewing() ? `<button class="btn" data-action="prev-full">${icon('play')}Ascolta tutto</button>` : ''}<button class="btn ghost" data-action="prev-stop">${icon('close')}Stop anteprima</button></div></div>` : ''}
     <p class="hint skip-hint">Tieni premuto ⟲ o ⟳ per saltare 15 e poi 30 secondi.</p>
     <div class="row-actions del-row"><button class="btn ghost danger" data-action="del-cur">${icon('trash')}Elimina questo brano</button></div>
     <div class="opt-row"><span class="lbl">Ripeti questo brano · ${qRep(ep.id) === 1 ? 'no' : repLabel(qRep(ep.id))}</span>${repChips(ep.id)}</div>
@@ -2029,7 +2030,7 @@ document.addEventListener('click', async (e) => {
     case 'q-sort': sortQueue(b.dataset.by); break;
     case 'dd': ddOpen = ddOpen === b.dataset.dd ? null : b.dataset.dd; render(); renderSheet(); break;
     case 'prev-sec': ddOpen = null; S.settings.previewSec = +b.dataset.n; persist('settings'); if (pv.sec) { pv.sec = +b.dataset.n; if (IS_APP) window.PodGBAndroid.preview(pv.sec); } render(); renderSheet(); break;
-    case 'prev-mix': ddOpen = null; S.settings.previewMix = b.dataset.n === 'cross' ? 'cross' : 'fade'; persist('settings'); if (IS_APP && window.PodGBAndroid.previewMix) window.PodGBAndroid.previewMix(S.settings.previewMix); toast(S.settings.previewMix === 'cross' ? 'Anteprima: dissolvenza incrociata tra i brani' : 'Anteprima: fade out, poi fade in del brano successivo'); render(); renderSheet(); break;
+    case 'prev-mix': ddOpen = null; S.settings.previewMix = b.dataset.n === 'cross' ? 'cross' : 'fade'; persist('settings'); if (IS_APP && window.PodGBAndroid.previewMix) window.PodGBAndroid.previewMix(S.settings.previewMix); toast(S.settings.previewMix === 'cross' ? 'Anteprima: dissolvenza tra i brani' : 'Anteprima: fade out, poi fade in del brano successivo'); render(); renderSheet(); break;
     case 'prev-from': ddOpen = null; S.settings.previewFrom = +b.dataset.n; persist('settings'); if (IS_APP && window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(+b.dataset.n); render(); renderSheet(); break;
     case 'prev-go': { const pl = b.dataset.pl ? plOf(b.dataset.pl) : null; startPreview(pl); break; }
     case 'prev-stop': stopPreview(); break;

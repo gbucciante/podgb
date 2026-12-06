@@ -129,7 +129,7 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 - In Coda e in ogni playlist c'è la riga **Anteprima**: scegli 10, 15, 20, 30, 40 o 60 secondi e tocca **Avvia anteprima**.
 - Nella riga **Parti da** scegli da dove inizia ogni brano: dall'inizio, 0:10 (predefinito), 0:15, 0:20, 0:30, 0:40 o 1:00 (v1.34).
 - Di ogni brano senti quei secondi partendo da lì, con 3 s di dissolvenza in entrata e 2 s in uscita, poi passa da solo al successivo, fino alla fine della coda o della playlist.
-- **Ascolta tutto** (nel player, e in Android Auto) fa sentire intero il brano in corso; finito quello, l'anteprima riprende col successivo. **Ferma anteprima** torna all'ascolto normale.
+- **Ascolta tutto** (nel player, e in Android Auto) fa sentire intero il brano in corso; finito quello, l'anteprima riprende col successivo. **Stop anteprima** torna all'ascolto normale.
 - L'anteprima non cambia il punto di ascolto e non segna i brani come ascoltati. Come sempre, i brani già passati escono dalla coda (le playlist restano intatte).
 
 ## Novità v1.35: playlist e anteprima
@@ -148,3 +148,8 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 ## Novità v1.36: Iscrizioni e dissolvenza incrociata
 - La scheda **Abbonamenti** ora si chiama **Iscrizioni**, nell'app, nella versione web e in Android Auto.
 - **Anteprima** di coda e playlist: nuovo menu **Transizione** per scegliere come si passa da un brano all'altro. **Fade in / out** (come prima: il brano sfuma, poi il successivo entra piano) oppure **Dissolvenza incrociata** (il brano finisce di sfumare in 3 secondi mentre il successivo è già partito).
+
+## Novità v1.37: anteprima
+- La dissolvenza tra un brano e l'altro dura 4 secondi (prima 3). Nel menu Transizione si chiama semplicemente **Dissolvenza**.
+- Il pulsante "Ferma anteprima" ora si chiama **Stop anteprima**.
+- Durata dell'anteprima: aggiunti **90** e **120 secondi**.
