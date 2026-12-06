@@ -132,6 +132,11 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 - **Ascolta tutto** (nel player, e in Android Auto) fa sentire intero il brano in corso; finito quello, l'anteprima riprende col successivo. **Ferma anteprima** torna all'ascolto normale.
 - L'anteprima non cambia il punto di ascolto e non segna i brani come ascoltati. Come sempre, i brani già passati escono dalla coda (le playlist restano intatte).
 
+## Novità v1.35: playlist e anteprima
+- Nelle playlist l'ordine dei brani si cambia trascinandoli con la maniglia a sinistra (come nella coda).
+- Anteprima: la durata e il "Parti da" sono due menu a discesa. Un tocco apre il menu, un tocco sceglie i secondi e il menu si chiude mostrando il valore scelto.
+- Anteprima: un brano che non parte, è difettoso o non si trova in rete viene saltato e si passa al successivo (anche se resta in caricamento per più di 15 secondi).
+
 ### Licenza
 L'app include NewPipe Extractor v0.27.1 (GPLv3), nanojson, jsoup (MIT), Rhino (MPL 2.0) e protobuf-javalite (BSD).
 Per questo l'APK è distribuito sotto **GPLv3**: se la dai a qualcuno, devi dargli anche i sorgenti (cartella `android-sorgente`).

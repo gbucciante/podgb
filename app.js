@@ -667,7 +667,7 @@ audio.addEventListener('timeupdate', () => {
 ['play', 'pause'].forEach((ev) => audio.addEventListener(ev, () => { statTick(); if (ev === 'pause' && statDirtyAt) { statDirtyAt = 0; persist('stats'); } savePos(); updateMini(); updatePlayIcons();
   if (!IS_APP && 'mediaSession' in navigator) navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing'; }));
 audio.addEventListener('loadedmetadata', updateProgressUi);
-audio.addEventListener('error', () => { if (audio.src) toast('Audio non disponibile: controlla la connessione'); });
+audio.addEventListener('error', () => { if (!audio.src) return; if (previewing() && !IS_APP) previewSkipBad(); else toast('Audio non disponibile: controlla la connessione'); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { savePos(); flush(); } });
 window.addEventListener('pagehide', () => { savePos(); flush(); });
 
@@ -903,8 +903,10 @@ function sortQueue(by) {
   toast('Coda ordinata ' + lbl);
 }
 /* Trascina con la maniglia per riordinare la coda (dito o mouse) */
-function initQueueDrag() {
-  const list = $('#qList');
+function initQueueDrag() { initDrag('#qList', () => S.queue, () => persist('queue')); }
+/* Stesso trascinamento, riusato anche nelle playlist */
+function initDrag(sel, arrOf, save) {
+  const list = $(sel);
   if (!list) return;
   list.querySelectorAll('.q-grip').forEach((g) => g.addEventListener('pointerdown', (ev) => {
     const li = g.closest('li');
@@ -940,9 +942,10 @@ function initQueueDrag() {
       items.forEach((x) => { x.style.transform = ''; });
       li.classList.remove('dragging');
       if (to !== from) {
-        const [it] = S.queue.splice(from, 1);
-        S.queue.splice(to, 0, it);
-        persist('queue');
+        const arr = arrOf();
+        const [it] = arr.splice(from, 1);
+        arr.splice(to, 0, it);
+        save();
       }
       render();
     };
@@ -1328,13 +1331,14 @@ function renderPlaylist(v) {
   warmEps(pl.items.slice(0, 3));
   if (!pl.items.length) { view.innerHTML = html + `<div class="empty">${icon('list')}<h2>Playlist vuota</h2><p>Apri il menu di un video o di un episodio e scegli "Aggiungi a playlist".</p></div>`; return; }
   html += `<div class="row-actions" style="margin:4px 0 12px"><button class="btn" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0">${icon('play')}Riproduci tutto</button><button class="btn ghost" data-action="pl-queue" data-pl="${esc(pl.id)}">${icon('queueAdd')}Aggiungi in coda</button></div>${previewChips(pl)}`;
-  html += `<ul class="list">${pl.items.map((e, i) => {
+  html += `<ul class="list" id="plList">${pl.items.map((e, i) => {
     epIndex.set(e.id, e);
     const p = progOf(e);
-    return `<li class="q-item ${p.done ? 'done' : ''}">${artImg(artFor(e), e.podTitle, 's48')}<button class="body" style="text-align:left" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="${i}"><span class="t">${esc(e.title)}</span><span class="s">${esc(e.podTitle)}${e.dur ? ' · ' + fmtDur(e.dur) : ''}${isYt(e) ? ' · YouTube' : ''}</span></button>
-      <span class="q-tools"><button class="icon-btn" data-action="pl-item-q" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Aggiungi in coda">${icon('queueAdd')}</button><button class="icon-btn" data-action="pl-up" data-pl="${esc(pl.id)}" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Sposta su">${icon('up')}</button><button class="icon-btn" data-action="pl-down" data-pl="${esc(pl.id)}" data-i="${i}" ${i < pl.items.length - 1 ? '' : 'disabled'} aria-label="Sposta giù">${icon('down')}</button><button class="icon-btn" data-action="pl-move" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Sposta in un'altra playlist">${icon('moveTo')}</button><button class="icon-btn" data-action="pl-del" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Togli dalla playlist">${icon('close')}</button></span></li>`;
+    return `<li class="q-item q-drag ${p.done ? 'done' : ''}"><span class="q-grip" aria-label="Trascina per spostare" title="Trascina per spostare">${icon('grip')}</span>${artImg(artFor(e), e.podTitle, 's48')}<button class="body" style="text-align:left" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="${i}"><span class="t">${esc(e.title)}</span><span class="s">${esc(e.podTitle)}${e.dur ? ' · ' + fmtDur(e.dur) : ''}${isYt(e) ? ' · YouTube' : ''}</span></button>
+      <span class="q-tools"><button class="icon-btn" data-action="pl-item-q" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Aggiungi in coda">${icon('queueAdd')}</button><button class="icon-btn" data-action="pl-move" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Sposta in un'altra playlist">${icon('moveTo')}</button><button class="icon-btn" data-action="pl-del" data-pl="${esc(pl.id)}" data-i="${i}" aria-label="Togli dalla playlist">${icon('close')}</button></span></li>`;
   }).join('')}</ul>`;
   view.innerHTML = html;
+  initDrag('#plList', () => pl.items, () => { pl.t = Date.now(); persist('playlists'); });
 }
 function plCreate(name, ep) {
   name = (name || '').trim();
@@ -1418,8 +1422,24 @@ function listenFull() {
   render(); renderSheet(); updateMini();
   toast('Ascolti tutto questo brano, poi riparte l\'anteprima');
 }
+/* Anteprima: un brano che non parte (errore, file difettoso, non trovato) si salta */
+let pvBadId = '', stuckSince = 0, stuckId = '';
+function previewSkipBad() {
+  if (!previewing() || !S.cur || pvBadId === S.cur.id) return;
+  pvBadId = S.cur.id; prevFrom = -1; stuckSince = 0;
+  const bad = S.cur?.title || 'brano';
+  const next = nextInQueue();
+  if (next) { toast('Anteprima: "' + bad + '" non parte, passo al successivo'); playQueueItem(next); }
+  else { audio.pause(); stopPreview(true); toast('Anteprima finita: "' + bad + '" non parte ed era l\'ultimo'); }
+}
 /* versione browser: il player è <audio>, il tempo e il volume li gestisce questo timer */
 if (!IS_APP) prevTimer = setInterval(() => {
+  if (previewing() && S.cur) {
+    // bloccato in caricamento per più di 15 s: lo considero non raggiungibile
+    if (audio.readyState >= 3 || stuckId !== S.cur.id) { stuckSince = audio.readyState >= 3 ? 0 : Date.now(); stuckId = S.cur.id; }
+    else if (!stuckSince) stuckSince = Date.now();
+    else if (Date.now() - stuckSince > 15000) previewSkipBad();
+  }
   if (!previewing() || audio.paused || loadedId !== S.cur.id) return;
   if (prevFrom < 0) prevFrom = audio.currentTime;
   const rel = audio.currentTime - prevFrom, len = pv.sec;
@@ -1434,8 +1454,10 @@ if (!IS_APP) prevTimer = setInterval(() => {
   if (len - rel < 2) v = Math.min(v, Math.max(0, (len - rel) / 2));
   audio.volume = v;
 }, 100);
-const previewChips = (pl) => `<div class="chips q-prev"><span class="q-sort-l">${icon('headphones')}Anteprima</span>${PREVIEW_SECS.map((n) => `<button class="chip ${previewSec() === n ? 'on' : ''}" data-action="prev-sec" data-n="${n}">${n} s</button>`).join('')}
-  </div><div class="chips q-prev"><span class="q-sort-l">${icon('fwd')}Parti da</span>${PREVIEW_FROM.map((n) => `<button class="chip ${previewFrom() === n ? 'on' : ''}" data-action="prev-from" data-n="${n}">${n === 60 ? '1:00' : n ? '0:' + String(n).padStart(2, '0') : 'inizio'}</button>`).join('')}
+const fromLabel = (n) => (n === 60 ? '1:00' : n ? '0:' + String(n).padStart(2, '0') : 'inizio');
+let ddOpen = null; // menu a discesa aperto: 'sec' | 'from' | null
+const ddMenu = (key, label, ic, cur, opts, action, fmt) => `<div class="dd ${ddOpen === key ? 'open' : ''}"><span class="q-sort-l">${icon(ic)}${label}</span><span class="dd-wrap"><button class="dd-btn" data-action="dd" data-dd="${key}" aria-haspopup="listbox" aria-expanded="${ddOpen === key}">${fmt(cur)}${icon('down')}</button>${ddOpen === key ? `<div class="dd-list" role="listbox">${opts.map((n) => `<button class="dd-opt ${n === cur ? 'on' : ''}" role="option" aria-selected="${n === cur}" data-action="${action}" data-n="${n}">${fmt(n)}</button>`).join('')}</div>` : ''}</span></div>`;
+const previewChips = (pl) => `<div class="chips q-prev">${ddMenu('sec', 'Anteprima', 'headphones', previewSec(), PREVIEW_SECS, 'prev-sec', (n) => n + ' s')}${ddMenu('from', 'Parti da', 'fwd', previewFrom(), PREVIEW_FROM, 'prev-from', fromLabel)}
   ${pv.sec ? `<button class="chip on prev-stop" data-action="prev-stop">${icon('close')}Ferma anteprima</button>` : `<button class="chip prev-go" data-action="prev-go" ${pl ? `data-pl="${esc(pl.id)}"` : ''}>${icon('play')}Avvia anteprima</button>`}</div>`;
 function plMove(fromId, epId, toId) {
   const from = plOf(fromId), to = plOf(toId);
@@ -1948,6 +1970,7 @@ const findEp = (id) => epIndex.get(id) || (S.cur?.id === id ? S.cur : null) || S
 
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-action]');
+  if (ddOpen && !e.target.closest('.dd')) { ddOpen = null; render(); renderSheet(); if (!b) return; }
   if (b && lpFired && Date.now() - lpFired < 900 && b.classList.contains('q-press')) { lpFired = 0; return; }
   if (!b || b.disabled) return;
   const a = b.dataset.action;
@@ -1984,8 +2007,9 @@ document.addEventListener('click', async (e) => {
     case 'q-next': if (remoteOn()) remoteCmd('queue', sheetEp, true); else enqueue(sheetEp, true); break;
     case 'q-up': moveQ(+b.dataset.i, -1); break;
     case 'q-sort': sortQueue(b.dataset.by); break;
-    case 'prev-sec': S.settings.previewSec = +b.dataset.n; persist('settings'); if (pv.sec) { pv.sec = +b.dataset.n; if (IS_APP) window.PodGBAndroid.preview(pv.sec); } render(); renderSheet(); break;
-    case 'prev-from': S.settings.previewFrom = +b.dataset.n; persist('settings'); if (IS_APP && window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(+b.dataset.n); render(); renderSheet(); break;
+    case 'dd': ddOpen = ddOpen === b.dataset.dd ? null : b.dataset.dd; render(); renderSheet(); break;
+    case 'prev-sec': ddOpen = null; S.settings.previewSec = +b.dataset.n; persist('settings'); if (pv.sec) { pv.sec = +b.dataset.n; if (IS_APP) window.PodGBAndroid.preview(pv.sec); } render(); renderSheet(); break;
+    case 'prev-from': ddOpen = null; S.settings.previewFrom = +b.dataset.n; persist('settings'); if (IS_APP && window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(+b.dataset.n); render(); renderSheet(); break;
     case 'prev-go': { const pl = b.dataset.pl ? plOf(b.dataset.pl) : null; startPreview(pl); break; }
     case 'prev-stop': stopPreview(); break;
     case 'prev-full': listenFull(); break;
@@ -2151,6 +2175,7 @@ window.__podgbNative = (type, d) => {
     persist('cur', 'queue'); updateMini(); render(); renderSheet();
     return;
   }
+  if (type === 'pvskip') { if (d && d.message) toast(d.message, 5000); return; }
   if (remoteEvent(type, d)) return;
   if (type === 'videonext' && d.ep) { const e = S.queue.find((q) => q.id === d.ep.id) || findEp(d.ep.id) || d.ep; playQueueItem({ ...e, qmode: 'video' }); return; }
   if (type === 'npbackup') { importNewPipeBackup(d || {}); return; }

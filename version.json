@@ -1,6 +1,6 @@
 {
- "versionCode": 35,
- "versionName": "1.34",
- "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=35",
- "notes": "Anteprima: ora scegli anche da che secondo parte ogni brano (inizio, 0:10, 0:15, 0:20, 0:30, 0:40, 1:00)."
+ "versionCode": 36,
+ "versionName": "1.35",
+ "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=36",
+ "notes": "Playlist riordinabili trascinando; anteprima con menu a discesa per durata e partenza; l'anteprima salta i brani che non partono."
 }
