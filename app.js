@@ -23,6 +23,7 @@ const ICONS = {
   trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
   up: '<path d="m18 15-6-6-6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
+  mix: '<path d="M3 17c6 0 12-10 18-10"/><path d="M3 7c6 0 12 10 18 10"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   more: '<circle cx="12" cy="5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/>',
   rss: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/>',
@@ -1027,11 +1028,11 @@ function renderNew() {
   view.innerHTML = html;
 }
 
-/* Abbonamenti */
+/* Iscrizioni */
 function renderSubs() {
-  setTop('Abbonamenti', `<button class="icon-btn" data-action="subs-menu" aria-label="Altre opzioni">${icon('more')}</button>`);
+  setTop('Iscrizioni', `<button class="icon-btn" data-action="subs-menu" aria-label="Altre opzioni">${icon('more')}</button>`);
   if (!S.subs.length) {
-    view.innerHTML = `<div class="empty">${icon('grid')}<h2>Nessun abbonamento</h2><p>Cerca un podcast per nome, incolla un feed RSS o importa un file OPML da un'altra app.</p><div class="row-actions" style="justify-content:center"><button class="btn" data-action="tab" data-tab="search">${icon('search')}Cerca</button><button class="btn ghost" data-action="add-rss">${icon('rss')}Feed RSS</button></div></div>`;
+    view.innerHTML = `<div class="empty">${icon('grid')}<h2>Nessuna iscrizione</h2><p>Cerca un podcast per nome, incolla un feed RSS o importa un file OPML da un'altra app.</p><div class="row-actions" style="justify-content:center"><button class="btn" data-action="tab" data-tab="search">${icon('search')}Cerca</button><button class="btn ghost" data-action="add-rss">${icon('rss')}Feed RSS</button></div></div>`;
     return;
   }
   const unplayed = (s) => (S.eps[s.feedUrl] || []).filter((e) => e.date > (s.seen || 0) && !progOf(e).done).length;
@@ -1391,6 +1392,9 @@ function onUpdateInfo(d) {
 /* ---------- Anteprima: tot secondi di ogni brano della coda (da 0:10, fade in 3 s, fade out 2 s) ---------- */
 const PREVIEW_SECS = [10, 15, 20, 30, 40, 60];
 const PREVIEW_FROM = [0, 10, 15, 20, 30, 40, 60];
+const PREVIEW_MIX = ['fade', 'cross'];
+function previewMix() { return PREVIEW_MIX.includes(S.settings.previewMix) ? S.settings.previewMix : 'fade'; }
+const mixLabel = (m) => (m === 'cross' ? 'Dissolvenza incrociata' : 'Fade in / out');
 function previewFrom() { return PREVIEW_FROM.includes(S.settings.previewFrom) ? S.settings.previewFrom : 10; }
 const pv = { sec: 0, full: '' };
 let prevFrom = -1, prevTimer = 0;
@@ -1398,7 +1402,7 @@ const previewing = () => pv.sec > 0 && !!S.cur && S.cur.id !== pv.full;
 function previewSec() { return PREVIEW_SECS.includes(S.settings.previewSec) ? S.settings.previewSec : 15; }
 function startPreview(pl) {
   pv.sec = previewSec(); pv.full = '';
-  if (IS_APP) { if (window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(previewFrom()); window.PodGBAndroid.preview(pv.sec); }
+  if (IS_APP) { if (window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(previewFrom()); if (window.PodGBAndroid.previewMix) window.PodGBAndroid.previewMix(previewMix()); window.PodGBAndroid.preview(pv.sec); }
   if (pl) { plPlay(pl, 0); }
   else {
     const first = nextInQueue();
@@ -1409,7 +1413,7 @@ function startPreview(pl) {
   render(); renderSheet();
 }
 function stopPreview(silent) {
-  pv.sec = 0; pv.full = '';
+  pv.sec = 0; pv.full = ''; killFade();
   if (IS_APP) window.PodGBAndroid.preview(0); else audio.volume = 1;
   render(); renderSheet(); updateMini();
   if (!silent) toast('Anteprima finita: si ascoltano i brani interi');
@@ -1432,6 +1436,21 @@ function previewSkipBad() {
   if (next) { toast('Anteprima: "' + bad + '" non parte, passo al successivo'); playQueueItem(next); }
   else { audio.pause(); stopPreview(true); toast('Anteprima finita: "' + bad + '" non parte ed era l\'ultimo'); }
 }
+/* versione browser, dissolvenza incrociata: il brano vecchio continua su un secondo <audio> e sfuma in 3 s */
+let fadeEl = null, fadeT0 = 0, fadeV0 = 1;
+function killFade() { if (fadeEl) { try { fadeEl.pause(); fadeEl.removeAttribute('src'); fadeEl.load(); } catch (e) { /* ignora */ } fadeEl = null; } }
+function crossOut() {
+  if (IS_APP || !audio.src) return;
+  killFade();
+  fadeEl = new Audio(audio.src); fadeEl.currentTime = audio.currentTime; fadeEl.volume = audio.volume; fadeEl.playbackRate = audio.playbackRate;
+  fadeV0 = audio.volume; fadeT0 = Date.now();
+  fadeEl.play().catch(() => killFade());
+}
+if (!IS_APP) setInterval(() => {
+  if (!fadeEl) return;
+  const v = fadeV0 * (1 - (Date.now() - fadeT0) / 3000);
+  if (v <= 0) killFade(); else fadeEl.volume = v;
+}, 80);
 /* versione browser: il player è <audio>, il tempo e il volume li gestisce questo timer */
 if (!IS_APP) prevTimer = setInterval(() => {
   if (previewing() && S.cur) {
@@ -1443,21 +1462,22 @@ if (!IS_APP) prevTimer = setInterval(() => {
   if (!previewing() || audio.paused || loadedId !== S.cur.id) return;
   if (prevFrom < 0) prevFrom = audio.currentTime;
   const rel = audio.currentTime - prevFrom, len = pv.sec;
+  let v = 1;
+  if (rel < 3) v = Math.max(0, rel / 3);
   if (rel >= len) {
     prevFrom = -1;
     const next = nextInQueue();
+    if (next && previewMix() === 'cross' && !(next.qmode === 'video')) { audio.volume = v; crossOut(); }
     if (next) playQueueItem(next); else { audio.pause(); stopPreview(true); toast('Anteprima finita: fine della coda'); }
     return;
   }
-  let v = 1;
-  if (rel < 3) v = Math.max(0, rel / 3);
-  if (len - rel < 2) v = Math.min(v, Math.max(0, (len - rel) / 2));
+  if (previewMix() !== 'cross' && len - rel < 2) v = Math.min(v, Math.max(0, (len - rel) / 2));
   audio.volume = v;
 }, 100);
 const fromLabel = (n) => (n === 60 ? '1:00' : n ? '0:' + String(n).padStart(2, '0') : 'inizio');
 let ddOpen = null; // menu a discesa aperto: 'sec' | 'from' | null
 const ddMenu = (key, label, ic, cur, opts, action, fmt) => `<div class="dd ${ddOpen === key ? 'open' : ''}"><span class="q-sort-l">${icon(ic)}${label}</span><span class="dd-wrap"><button class="dd-btn" data-action="dd" data-dd="${key}" aria-haspopup="listbox" aria-expanded="${ddOpen === key}">${fmt(cur)}${icon('down')}</button>${ddOpen === key ? `<div class="dd-list" role="listbox">${opts.map((n) => `<button class="dd-opt ${n === cur ? 'on' : ''}" role="option" aria-selected="${n === cur}" data-action="${action}" data-n="${n}">${fmt(n)}</button>`).join('')}</div>` : ''}</span></div>`;
-const previewChips = (pl) => `<div class="chips q-prev">${ddMenu('sec', 'Anteprima', 'headphones', previewSec(), PREVIEW_SECS, 'prev-sec', (n) => n + ' s')}${ddMenu('from', 'Parti da', 'fwd', previewFrom(), PREVIEW_FROM, 'prev-from', fromLabel)}
+const previewChips = (pl) => `<div class="chips q-prev">${ddMenu('sec', 'Anteprima', 'headphones', previewSec(), PREVIEW_SECS, 'prev-sec', (n) => n + ' s')}${ddMenu('from', 'Parti da', 'fwd', previewFrom(), PREVIEW_FROM, 'prev-from', fromLabel)}${ddMenu('mix', 'Transizione', 'mix', previewMix(), PREVIEW_MIX, 'prev-mix', mixLabel)}
   ${pv.sec ? `<button class="chip on prev-stop" data-action="prev-stop">${icon('close')}Ferma anteprima</button>` : `<button class="chip prev-go" data-action="prev-go" ${pl ? `data-pl="${esc(pl.id)}"` : ''}>${icon('play')}Avvia anteprima</button>`}</div>`;
 function plMove(fromId, epId, toId) {
   const from = plOf(fromId), to = plOf(toId);
@@ -1578,7 +1598,7 @@ function renderSheet() {
   if (sheet.type === 'sync') {
     const sy = S.sync;
     el.innerHTML = sy.token ? `<div class="grabber"></div><h3>Sincronizzazione attiva</h3>
-      <div class="sub">Abbonamenti, posizioni di ascolto, episodi ascoltati, coda, playlist e statistiche restano uguali su tutti i dispositivi collegati allo stesso account GitHub.</div>
+      <div class="sub">Iscrizioni, posizioni di ascolto, episodi ascoltati, coda, playlist e statistiche restano uguali su tutti i dispositivi collegati allo stesso account GitHub.</div>
       <p class="hint" id="syncStatus">${syncing ? 'Sincronizzo…' : sy.error ? esc(sy.error) : sy.last ? 'Ultima sincronizzazione: ' + new Date(sy.last).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : 'Mai sincronizzato'}</p>
       ${sy.gistId ? `<div class="sync-link"><span class="lbl">File di sincronizzazione su GitHub</span><a href="https://gist.github.com/${esc(sy.gistId)}" target="_blank" rel="noopener">gist.github.com/${esc(sy.gistId)}</a>
       <div class="row-actions"><a class="btn" href="https://gist.github.com/${esc(sy.gistId)}" target="_blank" rel="noopener">${icon('external')}Apri su GitHub</a><button class="btn ghost" data-action="copy-gist">${icon('file')}Copia link</button></div>
@@ -1617,7 +1637,7 @@ function renderSheet() {
     return;
   }
   if (sheet.type === 'subs-menu') {
-    el.innerHTML = `<div class="grabber"></div><h3>Abbonamenti</h3><div class="menu">
+    el.innerHTML = `<div class="grabber"></div><h3>Iscrizioni</h3><div class="menu">
       <button data-action="add-rss">${icon('rss')}Aggiungi feed RSS o canale YouTube</button>
       <button data-action="keep-all">${icon(S.settings.keepDl ? 'check' : 'trash')}${S.settings.keepDl ? 'Tengo i download dopo l\'ascolto (tocca per cambiare)' : 'Elimino i download dopo l\'ascolto (tocca per cambiare)'}</button>
       <button data-action="stats-sheet">${icon('chart')}Statistiche di ascolto</button>
@@ -1663,7 +1683,7 @@ function renderSheet() {
     el.innerHTML = `<div class="grabber"></div><h3>Nuova versione di PodGB</h3><div class="sub">Hai la ${esc(window.PodGBAndroid.version())}, è disponibile la ${esc(u.versionName)}.</div>
       ${u.notes ? `<div class="notes">${esc(u.notes).replace(/\n/g, '<br>')}</div>` : ''}
       <div class="row-actions"><button class="btn" data-action="upd-go">${icon('download')}Aggiorna ora</button><button class="btn ghost" data-action="upd-later">Più tardi</button></div>
-      <p class="hint">Si installa sopra la versione attuale: abbonamenti, coda e playlist restano. La prima volta Android chiede di consentire a PodGB l'installazione di app.</p>`;
+      <p class="hint">Si installa sopra la versione attuale: iscrizioni, coda e playlist restano. La prima volta Android chiede di consentire a PodGB l'installazione di app.</p>`;
     return;
   }
   if (sheet.type === 'pl-move') {
@@ -1913,11 +1933,11 @@ async function importOpml(file) {
 }
 function exportOpml() {
   const body = S.subs.map((s) => `    <outline type="rss" text="${esc(s.title)}" title="${esc(s.title)}" xmlUrl="${esc(s.feedUrl)}"/>`).join('\n');
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Abbonamenti PodGB</title></head>\n  <body>\n${body}\n  </body>\n</opml>\n`;
-  if (IS_APP) { window.PodGBAndroid.share(xml, 'Abbonamenti PodGB (OPML)'); return; }
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Iscrizioni PodGB</title></head>\n  <body>\n${body}\n  </body>\n</opml>\n`;
+  if (IS_APP) { window.PodGBAndroid.share(xml, 'Iscrizioni PodGB (OPML)'); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([xml], { type: 'text/x-opml' }));
-  a.download = 'podgb-abbonamenti.opml';
+  a.download = 'podgb-iscrizioni.opml';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -2009,12 +2029,13 @@ document.addEventListener('click', async (e) => {
     case 'q-sort': sortQueue(b.dataset.by); break;
     case 'dd': ddOpen = ddOpen === b.dataset.dd ? null : b.dataset.dd; render(); renderSheet(); break;
     case 'prev-sec': ddOpen = null; S.settings.previewSec = +b.dataset.n; persist('settings'); if (pv.sec) { pv.sec = +b.dataset.n; if (IS_APP) window.PodGBAndroid.preview(pv.sec); } render(); renderSheet(); break;
+    case 'prev-mix': ddOpen = null; S.settings.previewMix = b.dataset.n === 'cross' ? 'cross' : 'fade'; persist('settings'); if (IS_APP && window.PodGBAndroid.previewMix) window.PodGBAndroid.previewMix(S.settings.previewMix); toast(S.settings.previewMix === 'cross' ? 'Anteprima: dissolvenza incrociata tra i brani' : 'Anteprima: fade out, poi fade in del brano successivo'); render(); renderSheet(); break;
     case 'prev-from': ddOpen = null; S.settings.previewFrom = +b.dataset.n; persist('settings'); if (IS_APP && window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(+b.dataset.n); render(); renderSheet(); break;
     case 'prev-go': { const pl = b.dataset.pl ? plOf(b.dataset.pl) : null; startPreview(pl); break; }
     case 'prev-stop': stopPreview(); break;
     case 'prev-full': listenFull(); break;
     case 'upd-check': toast('Controllo gli aggiornamenti…'); window.PodGBAndroid.checkUpdate(true); break;
-    case 'upd-later': S.settings.updSkip = updInfo?.versionCode || 0; persist('settings'); closeSheet(); toast('Te lo ricordo alla prossima versione. Puoi aggiornare quando vuoi da Abbonamenti → ⋮'); break;
+    case 'upd-later': S.settings.updSkip = updInfo?.versionCode || 0; persist('settings'); closeSheet(); toast('Te lo ricordo alla prossima versione. Puoi aggiornare quando vuoi da Iscrizioni → ⋮'); break;
     case 'upd-go': if (updInfo) { if (window.PodGBAndroid.installUpdate(updInfo.apk, updInfo.versionName)) { closeSheet(); toast('Scarico l\'aggiornamento: al termine Android chiede di installarlo', 6000); } else toast('Consenti a PodGB di installare app, poi torna qui e tocca di nuovo "Aggiorna ora"', 7000); } break;
     case 'q-rep': setRep(b.dataset.id, +b.dataset.n); break;
     case 'q-flow': S.settings.qflow = b.dataset.v; persist('settings'); syncNative(); render(); toast(b.dataset.v === 'down' ? 'Dopo il brano scelto: quelli sotto, poi quelli sopra' : 'Dopo il brano scelto: si riparte dall\'inizio della coda'); break;
@@ -2183,7 +2204,7 @@ window.__podgbNative = (type, d) => {
     S.queue = (d.items || []).map((e) => findEp(e.id) || e); applyingRemote = true; persist('queue'); if (d.fresh) persist('prog'); applyingRemote = false; render(); return; }
   if (type === 'update') { onUpdateInfo(d); return; }
   if (type === 'preview') { pv.sec = d.sec || 0; pv.full = d.full || ''; render(); renderSheet(); updateMini(); return; }
-  if (type === 'updatefail') { toast('Aggiornamento non installato: riprova da Abbonamenti → ⋮ → Aggiornamenti', 5000); return; }
+  if (type === 'updatefail') { toast('Aggiornamento non installato: riprova da Iscrizioni → ⋮ → Aggiornamenti', 5000); return; }
   if (type === 'ytsearch') { const f = ytCalls[d.cb]; if (f) f(d); return; }
   if (type === 'dlprogress') { dlActive[d.id] = d.pct; paintDl(d.id); return; }
   if (type === 'dldone') {
@@ -2357,7 +2378,7 @@ setInterval(() => { if (!document.hidden) syncNow(false); }, 180000);
 (async function start() {
   await load(); migrateQueue();
   if (IS_APP) {
-    restoreNative(); readNativeSleep(); mergeAutoDownloads(); if (window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(previewFrom());
+    restoreNative(); readNativeSleep(); mergeAutoDownloads(); if (window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(previewFrom()); if (window.PodGBAndroid.previewMix) window.PodGBAndroid.previewMix(previewMix());
     setTimeout(() => autoCheckUpdate(), 4000);
     if (HAS_FX) window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
     if (window.PodGBAndroid.autoDl) window.PodGBAndroid.autoDl(Object.keys(S.settings.autoDl || {}).length > 0);

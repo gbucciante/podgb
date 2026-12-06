@@ -1,6 +1,6 @@
 {
- "versionCode": 36,
- "versionName": "1.35",
- "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=36",
- "notes": "Playlist riordinabili trascinando; anteprima con menu a discesa per durata e partenza; l'anteprima salta i brani che non partono."
+ "versionCode": 37,
+ "versionName": "1.36",
+ "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=37",
+ "notes": "La scheda Abbonamenti ora si chiama Iscrizioni; nell'anteprima di coda e playlist puoi scegliere la transizione: fade in/out o dissolvenza incrociata."
 }

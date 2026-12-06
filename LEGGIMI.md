@@ -9,7 +9,7 @@ App di podcast che funziona nel browser e si installa sul telefono come un'app.
 - **Riprende** ogni episodio dal punto in cui l'avevi lasciato.
 - **Coda** di ascolto: gli episodi partono uno dopo l'altro, puoi riordinarli.
 - **Scaricati**: salva gli episodi per ascoltarli senza connessione.
-- **Feed RSS** e **OPML**: aggiungi un feed a mano, importa/esporta gli abbonamenti da e verso altre app.
+- **Feed RSS** e **OPML**: aggiungi un feed a mano, importa/esporta le iscrizioni da e verso altre app.
 
 Tutti i dati restano sul tuo dispositivo, non c'è nessun account.
 
@@ -40,12 +40,12 @@ Solo nell'app Android (non nella versione browser):
 - Solo streaming: i video YouTube non si scaricano.
 - Dal menu di un video YouTube: **Riproduci dopo questo**, **Aggiungi in coda**, **Aggiungi a playlist**.
 - **Playlist** (Coda → Playlist): crea, rinomina, elimina, riordina; "Riproduci tutto" mette la playlist in coda. Anche in Android Auto, cartella Playlist. Le playlist restano sul telefono (non vanno nella sincronizzazione Gist).
-- **Ricerca vocale in Android Auto**: "Ok Google, riproduci <nome> su PodGB". Cerca prima tra abbonamenti, coda e playlist, poi su YouTube. I risultati restano nella cartella "Ricerca: …".
+- **Ricerca vocale in Android Auto**: "Ok Google, riproduci <nome> su PodGB". Cerca prima tra iscrizioni, coda e playlist, poi su YouTube. I risultati restano nella cartella "Ricerca: …".
 - **Ricerca scritta in Android Auto** (lente nella schermata di PodGB): stessi risultati della ricerca vocale.
-- **Telecomando del passeggero** (Abbonamenti → ⋮): il passeggero, con PodGB sul suo telefono, cerca con la tastiera e manda Ascolta / In coda / Pausa al telefono collegato all'auto via Bluetooth. I due telefoni vanno associati una volta dalle impostazioni Bluetooth.
+- **Telecomando del passeggero** (Iscrizioni → ⋮): il passeggero, con PodGB sul suo telefono, cerca con la tastiera e manda Ascolta / In coda / Pausa al telefono collegato all'auto via Bluetooth. I due telefoni vanno associati una volta dalle impostazioni Bluetooth.
 - **Precarico**: mentre un brano suona, il prossimo della coda o della playlist viene già caricato e parte subito. I link YouTube e i redirect dei podcast dei primi brani vengono preparati in anticipo.
-- **Importa da NewPipe: playlist e canali** (Abbonamenti → ⋮): in NewPipe Impostazioni → Backup e ripristino → Esporta database, poi scegli quel file .zip in PodGB. Importa le playlist locali, le playlist YouTube salvate (fino a 300 video l'una) e le iscrizioni.
-- **Importa canali da NewPipe** (Abbonamenti → ⋮): in NewPipe vai su Abbonamenti → ⋮ → Importa/Esporta → Esporta su file, poi scegli quel file .json in PodGB.
+- **Importa da NewPipe: playlist e canali** (Iscrizioni → ⋮): in NewPipe Impostazioni → Backup e ripristino → Esporta database, poi scegli quel file .zip in PodGB. Importa le playlist locali, le playlist YouTube salvate (fino a 300 video l'una) e le iscrizioni.
+- **Importa canali da NewPipe** (Iscrizioni → ⋮): in NewPipe vai su Abbonamenti → ⋮ → Importa/Esporta → Esporta su file, poi scegli quel file .json in PodGB.
 
 Da sapere:
 - Serve Android 8.0 o più recente (prima bastava il 7.0).
@@ -85,11 +85,11 @@ Nel player di Android Auto la riga piccola sotto il titolo mostra il brano succe
 - Icona adattiva di Android: il cerchio (o la forma scelta dal telefono) è tutto verde, senza più il quadrato dentro il bordo bianco. Su Android 13+ funziona anche con le icone a tema.
 
 ## Novità v1.24: link della sincronizzazione
-- Abbonamenti → ⋮ → Sincronizzazione: ora mostra il link del file su GitHub (un Gist privato, podgb-sync.json) con i pulsanti **Apri su GitHub** e **Copia link**. Lo vedi solo tu, entrando su GitHub con il tuo account.
+- Iscrizioni → ⋮ → Sincronizzazione: ora mostra il link del file su GitHub (un Gist privato, podgb-sync.json) con i pulsanti **Apri su GitHub** e **Copia link**. Lo vedi solo tu, entrando su GitHub con il tuo account.
 
 ## Novità v1.26: lista di Android Auto
 
-Corretta la schermata nera con la rotella che gira quando da Android Auto si torna alla lista: ora Novità, Coda, Abbonamenti, Playlist e Scaricati si aprono di nuovo.
+Corretta la schermata nera con la rotella che gira quando da Android Auto si torna alla lista: ora Novità, Coda, Iscrizioni, Playlist e Scaricati si aprono di nuovo.
 
 ## Novità v1.25: timer, silenzi, download automatici, statistiche, widget
 - **Timer di spegnimento** (c'era già): nell'app ora lo gestisce Android, quindi funziona anche a schermo spento. Negli ultimi 10 secondi il volume si abbassa piano. Nuove durate: 5 minuti e 1 ora e mezza, oltre a "Fine episodio".
@@ -97,7 +97,7 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 - **Voci più forti** (player → Voce, solo app Android): alza il volume del parlato di circa 7 dB senza distorcere.
 - **Download automatico dei nuovi episodi, solo con Wi-Fi**: apri un podcast → ⋮ → "Scarica da solo i nuovi episodi". Vale per gli episodi usciti da quel momento, al massimo 2 per podcast a ogni controllo. Nell'app Android controlla ogni 3 ore circa anche ad app chiusa e mostra una notifica; nel browser scarica quando apri l'app e aggiorni i feed.
 - **Playlist sincronizzate**: con la sincronizzazione attiva, le playlist ora passano tra app e browser. Se modifichi la stessa playlist su due dispositivi vince l'ultima modifica; una playlist eliminata sparisce ovunque.
-- **Statistiche di ascolto** (Abbonamenti → ⋮ → Statistiche): oggi, ultimi 7 e 30 giorni, totale, grafico per giorno o per mese, i podcast più ascoltati e il tempo risparmiato saltando i silenzi. Con la sincronizzazione attiva somma tutti i dispositivi.
+- **Statistiche di ascolto** (Iscrizioni → ⋮ → Statistiche): oggi, ultimi 7 e 30 giorni, totale, grafico per giorno o per mese, i podcast più ascoltati e il tempo risparmiato saltando i silenzi. Con la sincronizzazione attiva somma tutti i dispositivi.
 - **Widget per la schermata Home**: tieni premuto sulla Home → Widget → PodGB. Mostra copertina e titolo dell'episodio, con indietro 15 s, play/pausa e avanti 30 s.
 
 ## Novità v1.27: come scorre la coda
@@ -121,7 +121,7 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 ## Novità v1.32: aggiornamenti dall'app
 - Da questa versione PodGB controlla da sola (all'avvio, al massimo ogni 6 ore) se sul sito https://gbucciante.github.io/podgb/ c'è una versione nuova. Se c'è, propone **Aggiorna ora**: scarica l'APK e apre l'installazione di Android, che la mette sopra quella attuale (dati, coda e playlist restano).
 - La prima volta Android chiede di consentire a PodGB l'installazione di app: attivalo e torna indietro.
-- Controllo a mano: Abbonamenti → ⋮ → Controlla aggiornamenti.
+- Controllo a mano: Iscrizioni → ⋮ → Controlla aggiornamenti.
 - La v1.32 va installata a mano un'ultima volta; dalle successive basta toccare "Aggiorna ora".
 - Per chi sviluppa: dopo `build.sh`, `bash pubblica-aggiornamento.sh <clone di gbucciante/podgb> "note"` copia l'APK e scrive `version.json`, poi commit e push.
 
@@ -144,3 +144,7 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 
 ### Ricompilare
 `KS_PASS=<password in FIRMA.txt> ANDROID_JAR=<android-34.jar> D8_JAR=<r8.jar 3.1.14> ./build.sh`
+
+## Novità v1.36: Iscrizioni e dissolvenza incrociata
+- La scheda **Abbonamenti** ora si chiama **Iscrizioni**, nell'app, nella versione web e in Android Auto.
+- **Anteprima** di coda e playlist: nuovo menu **Transizione** per scegliere come si passa da un brano all'altro. **Fade in / out** (come prima: il brano sfuma, poi il successivo entra piano) oppure **Dissolvenza incrociata** (il brano finisce di sfumare in 3 secondi mentre il successivo è già partito).
