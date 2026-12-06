@@ -1,6 +1,6 @@
 {
- "versionCode": 33,
- "versionName": "1.32",
- "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=33",
- "notes": "Aggiornamenti direttamente dall'app: quando esce una versione nuova PodGB te la propone."
+ "versionCode": 34,
+ "versionName": "1.33",
+ "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=34",
+ "notes": "Anteprima: in Coda e nelle playlist ascolti 10-60 secondi di ogni brano, con dissolvenze, e passi al successivo. Tocca 'Ascolta tutto' per sentire un brano intero."
 }

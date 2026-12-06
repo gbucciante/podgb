@@ -125,6 +125,12 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 - La v1.32 va installata a mano un'ultima volta; dalle successive basta toccare "Aggiorna ora".
 - Per chi sviluppa: dopo `build.sh`, `bash pubblica-aggiornamento.sh <clone di gbucciante/podgb> "note"` copia l'APK e scrive `version.json`, poi commit e push.
 
+## Novità v1.33: anteprima dei brani
+- In Coda e in ogni playlist c'è la riga **Anteprima**: scegli 10, 15, 20, 30, 40 o 60 secondi e tocca **Avvia anteprima**.
+- Di ogni brano senti quei secondi partendo da 0:10, con 3 s di dissolvenza in entrata e 2 s in uscita, poi passa da solo al successivo, fino alla fine della coda o della playlist.
+- **Ascolta tutto** (nel player, e in Android Auto) fa sentire intero il brano in corso; finito quello, l'anteprima riprende col successivo. **Ferma anteprima** torna all'ascolto normale.
+- L'anteprima non cambia il punto di ascolto e non segna i brani come ascoltati. Come sempre, i brani già passati escono dalla coda (le playlist restano intatte).
+
 ### Licenza
 L'app include NewPipe Extractor v0.27.1 (GPLv3), nanojson, jsoup (MIT), Rhino (MPL 2.0) e protobuf-javalite (BSD).
 Per questo l'APK è distribuito sotto **GPLv3**: se la dai a qualcuno, devi dargli anche i sorgenti (cartella `android-sorgente`).

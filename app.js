@@ -463,6 +463,7 @@ let sleepTimer = null;
 
 function progOf(ep) { return S.prog[ep.id] || { pos: 0, dur: ep.dur || 0, done: false }; }
 function savePos() {
+  if (previewing()) return; // l'anteprima non sposta il punto di ascolto
   if (!S.cur || loadedId !== S.cur.id || !audio.duration) return;
   const p = S.prog[S.cur.id] || (S.prog[S.cur.id] = {});
   p.pos = audio.currentTime; p.dur = audio.duration; p.t = Date.now();
@@ -498,10 +499,12 @@ async function loadIntoAudio(ep) {
     audio.addEventListener('loadedmetadata', ok); audio.addEventListener('error', ok);
     setTimeout(ok, 8000);
   });
-  if (start > 3 && (!audio.duration || start < audio.duration - 3)) audio.currentTime = start;
+  if (previewing()) { audio.currentTime = Math.min(10, Math.max(0, (audio.duration || 20) - 5)); audio.volume = 0; prevFrom = -1; }
+  else if (start > 3 && (!audio.duration || start < audio.duration - 3)) audio.currentTime = start;
   audio.playbackRate = S.settings.speed;
 }
 async function playEp(ep) {
+  if (pv.full && pv.full !== ep.id) pv.full = '';
   if (S.cur && S.cur.id === ep.id && loadedId === ep.id) { togglePlay(); return; }
   if (S.cur && S.cur.id !== ep.id) { savePos(); pushHist(S.cur); }
   S.cur = { ...ep, podArt: artFor(ep) };
@@ -1260,6 +1263,7 @@ function renderQueue() {
     const arrow = (k) => (qSortLast === k ? (qSortDir[k] > 0 ? ' ↑' : ' ↓') : '');
     html += `<div class="row-actions q-head">${!S.cur || audio.paused ? `<button class="btn" data-action="q-play">${icon('play')}${S.cur ? 'Riprendi' : 'Play'}</button>` : `<button class="btn ghost" data-action="q-skip">${icon('next')}Passa al prossimo</button>`}</div>
     <div class="chips q-sort"><span class="q-sort-l">${icon('sort')}Ordina</span><button class="chip" data-action="q-sort" data-by="type">Tipo${arrow('type')}</button><button class="chip" data-action="q-sort" data-by="name">Nome${arrow('name')}</button><button class="chip" data-action="q-sort" data-by="date">Data${arrow('date')}</button><button class="chip" data-action="q-sort" data-by="added">Come inseriti${arrow('added')}</button></div>
+    ${previewChips(null)}
     <div class="chips q-flow"><span class="q-sort-l">${icon('list')}Quando scegli un brano</span><button class="chip ${S.settings.qflow === 'down' ? 'on' : ''}" data-action="q-flow" data-v="down">Continua dal brano scelto in giù</button><button class="chip ${S.settings.qflow !== 'down' ? 'on' : ''}" data-action="q-flow" data-v="top">Riparte dall'inizio della coda</button></div>
     <div class="section-label">A seguire</div>
     <div class="stat"><span>${S.queue.length} in coda · ${mix}</span><span>${tot ? 'Circa ' + fmtDur(tot) : ''}</span></div><ul class="list" id="qList">` + S.queue.map((e, i) => {
@@ -1323,7 +1327,7 @@ function renderPlaylist(v) {
   let html = `<div class="stat"><span>${pl.items.length} elementi</span><span>${plTotal(pl) ? 'Circa ' + fmtDur(plTotal(pl)) : ''}</span></div>`;
   warmEps(pl.items.slice(0, 3));
   if (!pl.items.length) { view.innerHTML = html + `<div class="empty">${icon('list')}<h2>Playlist vuota</h2><p>Apri il menu di un video o di un episodio e scegli "Aggiungi a playlist".</p></div>`; return; }
-  html += `<div class="row-actions" style="margin:4px 0 12px"><button class="btn" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0">${icon('play')}Riproduci tutto</button><button class="btn ghost" data-action="pl-queue" data-pl="${esc(pl.id)}">${icon('queueAdd')}Aggiungi in coda</button></div>`;
+  html += `<div class="row-actions" style="margin:4px 0 12px"><button class="btn" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0">${icon('play')}Riproduci tutto</button><button class="btn ghost" data-action="pl-queue" data-pl="${esc(pl.id)}">${icon('queueAdd')}Aggiungi in coda</button></div>${previewChips(pl)}`;
   html += `<ul class="list">${pl.items.map((e, i) => {
     epIndex.set(e.id, e);
     const p = progOf(e);
@@ -1380,6 +1384,56 @@ function onUpdateInfo(d) {
   updInfo = d;
   openSheet({ type: 'update' });
 }
+/* ---------- Anteprima: tot secondi di ogni brano della coda (da 0:10, fade in 3 s, fade out 2 s) ---------- */
+const PREVIEW_SECS = [10, 15, 20, 30, 40, 60];
+const pv = { sec: 0, full: '' };
+let prevFrom = -1, prevTimer = 0;
+const previewing = () => pv.sec > 0 && !!S.cur && S.cur.id !== pv.full;
+function previewSec() { return PREVIEW_SECS.includes(S.settings.previewSec) ? S.settings.previewSec : 15; }
+function startPreview(pl) {
+  pv.sec = previewSec(); pv.full = '';
+  if (IS_APP) window.PodGBAndroid.preview(pv.sec);
+  if (pl) { plPlay(pl, 0); }
+  else {
+    const first = nextInQueue();
+    if (!first) { pv.sec = 0; if (IS_APP) window.PodGBAndroid.preview(0); toast('La coda è vuota'); return; }
+    playQueueItem(first);
+  }
+  toast(`Anteprima: ${pv.sec} secondi per brano. Tocca "Ascolta tutto" per sentire un brano intero.`, 4500);
+  render(); renderSheet();
+}
+function stopPreview(silent) {
+  pv.sec = 0; pv.full = '';
+  if (IS_APP) window.PodGBAndroid.preview(0); else audio.volume = 1;
+  render(); renderSheet(); updateMini();
+  if (!silent) toast('Anteprima finita: si ascoltano i brani interi');
+}
+function listenFull() {
+  if (!S.cur) return;
+  pv.full = S.cur.id;
+  if (IS_APP) window.PodGBAndroid.previewFull(); else audio.volume = 1;
+  if (audio.paused) togglePlay();
+  render(); renderSheet(); updateMini();
+  toast('Ascolti tutto questo brano, poi riparte l\'anteprima');
+}
+/* versione browser: il player è <audio>, il tempo e il volume li gestisce questo timer */
+if (!IS_APP) prevTimer = setInterval(() => {
+  if (!previewing() || audio.paused || loadedId !== S.cur.id) return;
+  if (prevFrom < 0) prevFrom = audio.currentTime;
+  const rel = audio.currentTime - prevFrom, len = pv.sec;
+  if (rel >= len) {
+    prevFrom = -1;
+    const next = nextInQueue();
+    if (next) playQueueItem(next); else { audio.pause(); stopPreview(true); toast('Anteprima finita: fine della coda'); }
+    return;
+  }
+  let v = 1;
+  if (rel < 3) v = Math.max(0, rel / 3);
+  if (len - rel < 2) v = Math.min(v, Math.max(0, (len - rel) / 2));
+  audio.volume = v;
+}, 100);
+const previewChips = (pl) => `<div class="chips q-prev"><span class="q-sort-l">${icon('headphones')}Anteprima</span>${PREVIEW_SECS.map((n) => `<button class="chip ${previewSec() === n ? 'on' : ''}" data-action="prev-sec" data-n="${n}">${n} s</button>`).join('')}
+  ${pv.sec ? `<button class="chip on prev-stop" data-action="prev-stop">${icon('close')}Ferma anteprima</button>` : `<button class="chip prev-go" data-action="prev-go" ${pl ? `data-pl="${esc(pl.id)}"` : ''}>${icon('play')}Avvia anteprima</button>`}</div>`;
 function plMove(fromId, epId, toId) {
   const from = plOf(fromId), to = plOf(toId);
   const i = from ? from.items.findIndex((e) => e.id === epId) : -1;
@@ -1693,6 +1747,7 @@ function playerHtml() {
       <button class="icon-btn skip-hold" data-action="skiph" data-dir="1" aria-label="Avanti di 10 secondi (tieni premuto per 15 o 30)">${icon('fwd')}<span class="skip-n">10</span></button>
       <button class="icon-btn" data-action="next-track" ${nextInQueue() ? '' : 'disabled'} aria-label="Brano successivo">${icon('nextT')}</button>
     </div>
+    ${pv.sec ? `<div class="prev-box"><span>${previewing() ? `Anteprima: ${pv.sec} secondi per brano` : 'Ascolti tutto questo brano, poi riparte l\'anteprima'}</span><div class="row-actions">${previewing() ? `<button class="btn" data-action="prev-full">${icon('play')}Ascolta tutto</button>` : ''}<button class="btn ghost" data-action="prev-stop">${icon('close')}Ferma anteprima</button></div></div>` : ''}
     <p class="hint skip-hint">Tieni premuto ⟲ o ⟳ per saltare 15 e poi 30 secondi.</p>
     <div class="row-actions del-row"><button class="btn ghost danger" data-action="del-cur">${icon('trash')}Elimina questo brano</button></div>
     <div class="opt-row"><span class="lbl">Ripeti questo brano · ${qRep(ep.id) === 1 ? 'no' : repLabel(qRep(ep.id))}</span>${repChips(ep.id)}</div>
@@ -1730,7 +1785,7 @@ function updateMini() {
   const art = artFor(S.cur);
   const img = $('#miniArt');
   if (art) { if (img.getAttribute('src') !== art) { img.dataset.failed = ''; img.style.visibility = ''; img.src = art; } } else img.style.visibility = 'hidden';
-  $('#miniTitle').textContent = S.cur.title;
+  $('#miniTitle').textContent = (previewing() ? '◔ Anteprima · ' : '') + S.cur.title;
   updatePlayIcons();
   updateProgressUi();
 }
@@ -1926,6 +1981,10 @@ document.addEventListener('click', async (e) => {
     case 'q-next': if (remoteOn()) remoteCmd('queue', sheetEp, true); else enqueue(sheetEp, true); break;
     case 'q-up': moveQ(+b.dataset.i, -1); break;
     case 'q-sort': sortQueue(b.dataset.by); break;
+    case 'prev-sec': S.settings.previewSec = +b.dataset.n; persist('settings'); if (pv.sec) { pv.sec = +b.dataset.n; if (IS_APP) window.PodGBAndroid.preview(pv.sec); } render(); renderSheet(); break;
+    case 'prev-go': { const pl = b.dataset.pl ? plOf(b.dataset.pl) : null; startPreview(pl); break; }
+    case 'prev-stop': stopPreview(); break;
+    case 'prev-full': listenFull(); break;
     case 'upd-check': toast('Controllo gli aggiornamenti…'); window.PodGBAndroid.checkUpdate(true); break;
     case 'upd-later': S.settings.updSkip = updInfo?.versionCode || 0; persist('settings'); closeSheet(); toast('Te lo ricordo alla prossima versione. Puoi aggiornare quando vuoi da Abbonamenti → ⋮'); break;
     case 'upd-go': if (updInfo) { if (window.PodGBAndroid.installUpdate(updInfo.apk, updInfo.versionName)) { closeSheet(); toast('Scarico l\'aggiornamento: al termine Android chiede di installarlo', 6000); } else toast('Consenti a PodGB di installare app, poi torna qui e tocca di nuovo "Aggiorna ora"', 7000); } break;
@@ -2094,6 +2153,7 @@ window.__podgbNative = (type, d) => {
   if (type === 'queue') { if (d.fresh) for (const e of d.items || []) if (S.prog[e.id]?.done) S.prog[e.id] = { ...S.prog[e.id], done: false, pos: 0, t: Date.now() };
     S.queue = (d.items || []).map((e) => findEp(e.id) || e); applyingRemote = true; persist('queue'); if (d.fresh) persist('prog'); applyingRemote = false; render(); return; }
   if (type === 'update') { onUpdateInfo(d); return; }
+  if (type === 'preview') { pv.sec = d.sec || 0; pv.full = d.full || ''; render(); renderSheet(); updateMini(); return; }
   if (type === 'updatefail') { toast('Aggiornamento non installato: riprova da Abbonamenti → ⋮ → Aggiornamenti', 5000); return; }
   if (type === 'ytsearch') { const f = ytCalls[d.cb]; if (f) f(d); return; }
   if (type === 'dlprogress') { dlActive[d.id] = d.pct; paintDl(d.id); return; }
