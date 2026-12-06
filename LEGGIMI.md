@@ -118,6 +118,13 @@ Corretta la schermata nera con la rotella che gira quando da Android Auto si tor
 - Dalla Coda: tieni premuto sul nome del brano → "Quante volte ascoltarlo". Dal player: riga "Ripeti questo brano".
 - Nella coda il brano mostra l'etichetta ×3, ∞ ecc. Funziona anche a schermo spento e in Android Auto. Con ∞ si passa al prossimo con ⏭. Finite le ripetizioni l'impostazione torna a "1 volta".
 
+## Novità v1.32: aggiornamenti dall'app
+- Da questa versione PodGB controlla da sola (all'avvio, al massimo ogni 6 ore) se sul sito https://gbucciante.github.io/podgb/ c'è una versione nuova. Se c'è, propone **Aggiorna ora**: scarica l'APK e apre l'installazione di Android, che la mette sopra quella attuale (dati, coda e playlist restano).
+- La prima volta Android chiede di consentire a PodGB l'installazione di app: attivalo e torna indietro.
+- Controllo a mano: Abbonamenti → ⋮ → Controlla aggiornamenti.
+- La v1.32 va installata a mano un'ultima volta; dalle successive basta toccare "Aggiorna ora".
+- Per chi sviluppa: dopo `build.sh`, `bash pubblica-aggiornamento.sh <clone di gbucciante/podgb> "note"` copia l'APK e scrive `version.json`, poi commit e push.
+
 ### Licenza
 L'app include NewPipe Extractor v0.27.1 (GPLv3), nanojson, jsoup (MIT), Rhino (MPL 2.0) e protobuf-javalite (BSD).
 Per questo l'APK è distribuito sotto **GPLv3**: se la dai a qualcuno, devi dargli anche i sorgenti (cartella `android-sorgente`).

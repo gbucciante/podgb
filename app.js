@@ -1364,6 +1364,22 @@ function plToQueue(pl) {
   toast(`Playlist "${pl.name}" in coda: ${pl.items.filter((e) => e.id !== S.cur?.id).length} brani`);
 }
 /* Sposta un brano da una playlist a un'altra (in fondo); se c'è già, lo toglie solo dalla prima */
+/* ---------- Aggiornamenti dell'app (APK sul sito GitHub Pages) ---------- */
+let updInfo = null;
+function autoCheckUpdate() {
+  if (!IS_APP || !window.PodGBAndroid.checkUpdate) return;
+  if (Date.now() - (S.settings.updAt || 0) < 6 * 3600 * 1000) return; // al massimo ogni 6 ore
+  S.settings.updAt = Date.now(); persist('settings');
+  window.PodGBAndroid.checkUpdate(false);
+}
+function onUpdateInfo(d) {
+  if (d.error) { if (d.manual) toast('Non riesco a controllare gli aggiornamenti: verifica la connessione', 4000); return; }
+  const newer = (d.versionCode || 0) > (d.current || 0) && d.apk;
+  if (!newer) { if (d.manual) toast(`Hai già l'ultima versione (${window.PodGBAndroid.version()})`); return; }
+  if (!d.manual && S.settings.updSkip === d.versionCode) return;
+  updInfo = d;
+  openSheet({ type: 'update' });
+}
 function plMove(fromId, epId, toId) {
   const from = plOf(fromId), to = plOf(toId);
   const i = from ? from.items.findIndex((e) => e.id === epId) : -1;
@@ -1526,6 +1542,7 @@ function renderSheet() {
       <button data-action="add-rss">${icon('rss')}Aggiungi feed RSS o canale YouTube</button>
       <button data-action="keep-all">${icon(S.settings.keepDl ? 'check' : 'trash')}${S.settings.keepDl ? 'Tengo i download dopo l\'ascolto (tocca per cambiare)' : 'Elimino i download dopo l\'ascolto (tocca per cambiare)'}</button>
       <button data-action="stats-sheet">${icon('chart')}Statistiche di ascolto</button>
+      ${IS_APP && window.PodGBAndroid.checkUpdate ? `<button data-action="upd-check" data-close="1">${icon('download')}Controlla aggiornamenti · v${esc(window.PodGBAndroid.version())}</button>` : ''}
       <button data-action="sync-sheet">${icon('refresh')}Sincronizzazione${S.sync.token ? ' · attiva' : ''}</button>
       ${IS_APP && window.PodGBAndroid.btDevices ? `<button data-action="remote-sheet">${icon('headphones')}Telecomando del passeggero${S.settings.remoteHost ? ' · attivo' : remoteOn() ? ' · collegato' : ''}</button>` : ''}
       ${IS_APP && window.PodGBAndroid.pickNewPipeBackup ? `<button data-action="np-backup" data-close="1">${icon('upload')}Importa da NewPipe: playlist e canali (backup .zip)</button>` : ''}
@@ -1560,6 +1577,14 @@ function renderSheet() {
     el.innerHTML = `<div class="grabber"></div><h3>Aggiungi a playlist</h3><div class="sub">${esc(ep.title)}</div>
       <div class="menu">${S.playlists.map((pl) => { const has = pl.items.some((e) => e.id === ep.id); return `<button data-action="pl-addto" data-pl="${esc(pl.id)}" data-close="1" ${has ? 'disabled' : ''}>${icon(has ? 'check' : 'list')}${esc(pl.name)} · ${pl.items.length}${has ? ' · già presente' : ''}</button>`; }).join('')}</div>
       <form class="searchbox" id="plNewForm"><input id="plName" type="text" placeholder="Nuova playlist" autocomplete="off" enterkeyhint="done" aria-label="Nome della nuova playlist"><button class="btn" type="submit">${icon('plus')}Crea</button></form>`;
+    return;
+  }
+  if (sheet.type === 'update') {
+    const u = updInfo;
+    el.innerHTML = `<div class="grabber"></div><h3>Nuova versione di PodGB</h3><div class="sub">Hai la ${esc(window.PodGBAndroid.version())}, è disponibile la ${esc(u.versionName)}.</div>
+      ${u.notes ? `<div class="notes">${esc(u.notes).replace(/\n/g, '<br>')}</div>` : ''}
+      <div class="row-actions"><button class="btn" data-action="upd-go">${icon('download')}Aggiorna ora</button><button class="btn ghost" data-action="upd-later">Più tardi</button></div>
+      <p class="hint">Si installa sopra la versione attuale: abbonamenti, coda e playlist restano. La prima volta Android chiede di consentire a PodGB l'installazione di app.</p>`;
     return;
   }
   if (sheet.type === 'pl-move') {
@@ -1901,6 +1926,9 @@ document.addEventListener('click', async (e) => {
     case 'q-next': if (remoteOn()) remoteCmd('queue', sheetEp, true); else enqueue(sheetEp, true); break;
     case 'q-up': moveQ(+b.dataset.i, -1); break;
     case 'q-sort': sortQueue(b.dataset.by); break;
+    case 'upd-check': toast('Controllo gli aggiornamenti…'); window.PodGBAndroid.checkUpdate(true); break;
+    case 'upd-later': S.settings.updSkip = updInfo?.versionCode || 0; persist('settings'); closeSheet(); toast('Te lo ricordo alla prossima versione. Puoi aggiornare quando vuoi da Abbonamenti → ⋮'); break;
+    case 'upd-go': if (updInfo) { if (window.PodGBAndroid.installUpdate(updInfo.apk, updInfo.versionName)) { closeSheet(); toast('Scarico l\'aggiornamento: al termine Android chiede di installarlo', 6000); } else toast('Consenti a PodGB di installare app, poi torna qui e tocca di nuovo "Aggiorna ora"', 7000); } break;
     case 'q-rep': setRep(b.dataset.id, +b.dataset.n); break;
     case 'q-flow': S.settings.qflow = b.dataset.v; persist('settings'); syncNative(); render(); toast(b.dataset.v === 'down' ? 'Dopo il brano scelto: quelli sotto, poi quelli sopra' : 'Dopo il brano scelto: si riparte dall\'inizio della coda'); break;
     case 'q-reset': openSheet({ type: 'q-reset' }); break;
@@ -2065,6 +2093,8 @@ window.__podgbNative = (type, d) => {
   if (type === 'npbackup') { importNewPipeBackup(d || {}); return; }
   if (type === 'queue') { if (d.fresh) for (const e of d.items || []) if (S.prog[e.id]?.done) S.prog[e.id] = { ...S.prog[e.id], done: false, pos: 0, t: Date.now() };
     S.queue = (d.items || []).map((e) => findEp(e.id) || e); applyingRemote = true; persist('queue'); if (d.fresh) persist('prog'); applyingRemote = false; render(); return; }
+  if (type === 'update') { onUpdateInfo(d); return; }
+  if (type === 'updatefail') { toast('Aggiornamento non installato: riprova da Abbonamenti → ⋮ → Aggiornamenti', 5000); return; }
   if (type === 'ytsearch') { const f = ytCalls[d.cb]; if (f) f(d); return; }
   if (type === 'dlprogress') { dlActive[d.id] = d.pct; paintDl(d.id); return; }
   if (type === 'dldone') {
@@ -2239,6 +2269,7 @@ setInterval(() => { if (!document.hidden) syncNow(false); }, 180000);
   await load(); migrateQueue();
   if (IS_APP) {
     restoreNative(); readNativeSleep(); mergeAutoDownloads();
+    setTimeout(() => autoCheckUpdate(), 4000);
     if (HAS_FX) window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
     if (window.PodGBAndroid.autoDl) window.PodGBAndroid.autoDl(Object.keys(S.settings.autoDl || {}).length > 0);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { mergeAutoDownloads(); readNativeSleep(); } });
