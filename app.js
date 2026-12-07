@@ -1472,7 +1472,8 @@ if (!IS_APP) prevTimer = setInterval(() => {
     if (next) playQueueItem(next); else { audio.pause(); stopPreview(true); toast('Anteprima finita: fine della coda'); }
     return;
   }
-  if (previewMix() !== 'cross' && len - rel < 2) v = Math.min(v, Math.max(0, (len - rel) / 2));
+  const fout = !nextInQueue() ? 6 : (previewMix() === 'cross' ? 0 : 2); // ultimo brano: fade out di 6 s
+  if (fout && len - rel < fout) v = Math.min(v, Math.max(0, (len - rel) / fout));
   audio.volume = v;
 }, 100);
 const fromLabel = (n) => (n === 60 ? '1:00' : n ? '0:' + String(n).padStart(2, '0') : 'inizio');

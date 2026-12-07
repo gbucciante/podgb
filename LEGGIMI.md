@@ -153,3 +153,6 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 - La dissolvenza tra un brano e l'altro dura 4 secondi (prima 3). Nel menu Transizione si chiama semplicemente **Dissolvenza**.
 - Il pulsante "Ferma anteprima" ora si chiama **Stop anteprima**.
 - Durata dell'anteprima: aggiunti **90** e **120 secondi**.
+
+## Novità v1.38: anteprima
+- L'ultimo brano dell'anteprima sfuma con un fade out di 6 secondi, così la fine non è brusca.
