@@ -407,3 +407,12 @@ body.has-remote { padding-top: 64px; }
 .dd-opt { text-align: left; padding: 8px 12px; border-radius: 8px; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dd-opt:hover { background: var(--line); }
 .dd-opt.on { background: var(--ink); color: var(--bg); font-weight: 600; }
+
+/* Equalizzatore e volume costante (v1.40) */
+.q-sound { margin: 6px 0 10px; }
+.eq-bands { display: grid; gap: 10px; margin: 14px 0; }
+.eq-bands.off { opacity: .55; }
+.eq-band { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; gap: 10px; font-size: 13px; }
+.eq-band .eq-hz { color: var(--muted); font-weight: 600; }
+.eq-band .eq-db { text-align: right; font-variant-numeric: tabular-nums; }
+.eq-band input[type=range] { width: 100%; accent-color: var(--accent, #2e7d5b); }

@@ -27,6 +27,7 @@ const ICONS = {
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   more: '<circle cx="12" cy="5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/>',
   rss: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/>',
+  eq: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/>',
   shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/>',
   upload: '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/>',
@@ -551,6 +552,33 @@ function setAudioOpt(k) {
   window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
   toast(k === 'boost' ? (S.settings.boost ? 'Voci più forti: attivo' : 'Voci più forti: spento') : (S.settings.skipSil ? 'Salto i silenzi' : 'Non salto più i silenzi'));
   renderSheet();
+}
+/* Volume costante (compressore sull'uscita) ed equalizzatore: solo nell'app Android */
+const HAS_EQ = IS_APP && !!window.PodGBAndroid.eqInfo;
+let eqState = null;
+function eqRead(preset = -1) { try { return JSON.parse(window.PodGBAndroid.eqInfo(preset)); } catch (e) { return { error: true }; } }
+function toggleLevel() {
+  const info = eqRead();
+  if (info.levelOk === false) { toast('Il volume costante serve Android 9 o più recente', 4000); return; }
+  S.settings.level = !S.settings.level; persist('settings');
+  window.PodGBAndroid.setLevel(!!S.settings.level);
+  toast(S.settings.level ? 'Volume costante: brani forti e deboli suonano simili' : 'Volume costante: spento', 3500);
+  render(); renderSheet();
+}
+function eqCsv() { return (eqState?.bands || []).map((b) => b.v).join(','); }
+function eqApply() { S.settings.eqLv = eqCsv(); persist('settings'); window.PodGBAndroid.setEq(!!S.settings.eqOn, S.settings.eqLv); }
+const fmtHz = (hz) => (hz >= 1000 ? String(+(hz / 1000).toFixed(1)).replace('.', ',') + ' kHz' : hz + ' Hz');
+const fmtDb = (mb) => (mb > 0 ? '+' : '') + String(+(mb / 100).toFixed(1)).replace('.', ',') + ' dB';
+const soundChips = () => (HAS_EQ ? `<div class="chips q-sound"><button class="chip ${S.settings.level ? 'on' : ''}" data-action="level">${icon(S.settings.level ? 'check' : 'volume')}Volume costante</button><button class="chip ${S.settings.eqOn ? 'on' : ''}" data-action="eq-open">${icon('eq')}Equalizzatore${S.settings.eqOn ? ' · attivo' : ''}</button></div>` : '');
+function eqHtml() {
+  const st = eqState || {};
+  if (st.error || !st.bands) return `<div class="grabber"></div><h3>Equalizzatore</h3><p class="hint">Questo telefono non offre un equalizzatore alle app.</p>${st.sys ? `<div class="menu"><button data-action="eq-sys">${icon('eq')}Apri l'equalizzatore del telefono</button></div>` : ''}`;
+  return `<div class="grabber"></div><h3>Equalizzatore</h3>
+    <div class="chips"><button class="chip ${S.settings.eqOn ? 'on' : ''}" data-action="eq-on">${icon(S.settings.eqOn ? 'check' : 'eq')}${S.settings.eqOn ? 'Attivo' : 'Spento: tocca per attivare'}</button><button class="chip ${S.settings.level ? 'on' : ''}" data-action="level">${icon(S.settings.level ? 'check' : 'volume')}Volume costante</button></div>
+    <div class="opt-row" style="margin-top:12px"><span class="lbl">Preset</span><div class="chips"><button class="chip" data-action="eq-flat">Piatto</button>${(st.presets || []).map((n, i) => `<button class="chip" data-action="eq-preset" data-i="${i}">${esc(n)}</button>`).join('')}</div></div>
+    <div class="eq-bands ${S.settings.eqOn ? '' : 'off'}">${st.bands.map((b, i) => `<label class="eq-band"><span class="eq-hz">${fmtHz(b.hz)}</span><input type="range" class="eq-r" data-band="${i}" min="${b.min}" max="${b.max}" step="50" value="${b.v}" aria-label="${fmtHz(b.hz)}"><span class="eq-db" id="eqDb${i}">${fmtDb(b.v)}</span></label>`).join('')}</div>
+    ${st.sys ? `<div class="menu"><button data-action="eq-sys">${icon('eq')}Apri l'equalizzatore del telefono</button></div>` : ''}
+    <p class="hint">Valgono per tutto quello che PodGB riproduce, anche in Android Auto. Volume costante abbassa i brani forti e alza quelli deboli.</p>`;
 }
 function setSpeed(v) {
   S.settings.speed = v; audio.playbackRate = v; audio.defaultPlaybackRate = v;
@@ -1276,7 +1304,7 @@ function renderQueue() {
     const arrow = (k) => (qSortLast === k ? (qSortDir[k] > 0 ? ' ↑' : ' ↓') : '');
     html += `<div class="row-actions q-head">${!S.cur || audio.paused ? `<button class="btn" data-action="q-play">${icon('play')}${S.cur ? 'Riprendi' : 'Play'}</button>` : `<button class="btn ghost" data-action="q-skip">${icon('next')}Passa al prossimo</button>`}${S.queue.length > 1 ? `<button class="btn ghost" data-action="q-shuffle">${icon('shuffle')}Mescola</button>` : ''}</div>
     <div class="chips q-sort"><span class="q-sort-l">${icon('sort')}Ordina</span><button class="chip" data-action="q-sort" data-by="type">Tipo${arrow('type')}</button><button class="chip" data-action="q-sort" data-by="name">Nome${arrow('name')}</button><button class="chip" data-action="q-sort" data-by="date">Data${arrow('date')}</button><button class="chip" data-action="q-sort" data-by="added">Come inseriti${arrow('added')}</button></div>
-    ${previewChips(null)}
+    ${previewChips(null)}${soundChips()}
     <div class="chips q-flow"><span class="q-sort-l">${icon('list')}Quando scegli un brano</span><button class="chip ${S.settings.qflow === 'down' ? 'on' : ''}" data-action="q-flow" data-v="down">Continua dal brano scelto in giù</button><button class="chip ${S.settings.qflow !== 'down' ? 'on' : ''}" data-action="q-flow" data-v="top">Riparte dall'inizio della coda</button></div>
     <div class="section-label">A seguire</div>
     <div class="stat"><span>${S.queue.length} in coda · ${mix}</span><span>${tot ? 'Circa ' + fmtDur(tot) : ''}</span></div><ul class="list" id="qList">` + S.queue.map((e, i) => {
@@ -1341,7 +1369,7 @@ function renderPlaylist(v) {
   let html = `<div class="stat"><span>${pl.items.length} elementi</span><span>${plTotal(pl) ? 'Circa ' + fmtDur(plTotal(pl)) : ''}</span></div>`;
   warmEps(pl.items.slice(0, 3));
   if (!pl.items.length) { view.innerHTML = html + `<div class="empty">${icon('list')}<h2>Playlist vuota</h2><p>Apri il menu di un video o di un episodio e scegli "Aggiungi a playlist".</p></div>`; return; }
-  html += `<div class="row-actions" style="margin:4px 0 12px"><button class="btn" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0">${icon('play')}Riproduci tutto</button>${pl.items.length > 1 ? `<button class="btn ghost" data-action="pl-shuffle" data-pl="${esc(pl.id)}">${icon('shuffle')}Casuale</button>` : ''}<button class="btn ghost" data-action="pl-queue" data-pl="${esc(pl.id)}">${icon('queueAdd')}Aggiungi in coda</button></div>${previewChips(pl)}`;
+  html += `<div class="row-actions" style="margin:4px 0 12px"><button class="btn" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0">${icon('play')}Riproduci tutto</button>${pl.items.length > 1 ? `<button class="btn ghost" data-action="pl-shuffle" data-pl="${esc(pl.id)}">${icon('shuffle')}Casuale</button>` : ''}<button class="btn ghost" data-action="pl-queue" data-pl="${esc(pl.id)}">${icon('queueAdd')}Aggiungi in coda</button></div>${previewChips(pl)}${soundChips()}`;
   html += `<ul class="list" id="plList">${pl.items.map((e, i) => {
     epIndex.set(e.id, e);
     const p = progOf(e);
@@ -1707,6 +1735,7 @@ function renderSheet() {
       <form class="searchbox" id="plMoveForm"><input id="plName" type="text" placeholder="Nuova playlist" autocomplete="off" enterkeyhint="done" aria-label="Nome della nuova playlist"><button class="btn" type="submit">${icon('plus')}Crea e sposta</button></form>`;
     return;
   }
+  if (sheet.type === 'eq') { el.innerHTML = eqHtml(); return; }
   if (sheet.type === 'pl-new') {
     el.innerHTML = `<div class="grabber"></div><h3>Nuova playlist</h3><form class="searchbox" id="plNewForm"><input id="plName" type="text" placeholder="Nome della playlist" autocomplete="off" enterkeyhint="done" aria-label="Nome della playlist"><button class="btn" type="submit">${icon('plus')}Crea</button></form>`;
     setTimeout(() => $('#plName')?.focus(), 50);
@@ -1812,6 +1841,7 @@ function playerHtml() {
     <div class="opt-row"><span class="lbl">Ripeti questo brano · ${qRep(ep.id) === 1 ? 'no' : repLabel(qRep(ep.id))}</span>${repChips(ep.id)}</div>
     <div class="opt-row"><span class="lbl">Velocità · ${String(S.settings.speed).replace('.', ',')}×</span><div class="chips">${SPEEDS.map((s) => `<button class="chip ${s === S.settings.speed ? 'on' : ''}" data-action="speed" data-v="${s}">${String(s).replace('.', ',')}×</button>`).join('')}</div></div>
     ${HAS_FX ? `<div class="opt-row"><span class="lbl">Voce</span><div class="chips"><button class="chip ${S.settings.skipSil ? 'on' : ''}" data-action="fx" data-k="skipSil">${icon(S.settings.skipSil ? 'check' : 'fwd')}Salta i silenzi</button><button class="chip ${S.settings.boost ? 'on' : ''}" data-action="fx" data-k="boost">${icon(S.settings.boost ? 'check' : 'volume')}Voci più forti</button></div></div>` : ''}
+    ${HAS_EQ ? `<div class="opt-row"><span class="lbl">Suono</span>${soundChips()}</div>` : ''}
     <div class="opt-row"><span class="lbl" id="sleepLbl">Timer di spegnimento · ${sleepLabel}</span><div class="chips">${[[0, 'Spento'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 ora'], [90, '1 ora e mezza'], [-1, 'Fine episodio']].map(([m, l]) => `<button class="chip ${(m === 0 && !sleepAt) || (m === -1 && sleepAt === -1) ? 'on' : ''}" data-action="sleep" data-m="${m}">${l}</button>`).join('')}</div></div>
     ${S.queue.length ? `<div class="opt-row"><span class="lbl">A seguire</span><button class="pod-row" data-action="q-skip">${artImg(artFor(S.queue[0]), S.queue[0].podTitle, 's48')}<span class="meta"><span class="t">${esc(S.queue[0].title)}</span><span class="s">${esc(S.queue[0].podTitle)}${S.queue.length > 1 ? ` · e altri ${S.queue.length - 1}` : ''}</span></span>${icon('next')}</button></div>` : ''}
   </div>`;
@@ -2171,6 +2201,12 @@ document.addEventListener('click', async (e) => {
     case 'del-cur': if (b.dataset.confirm) deleteCurrent(); else { b.dataset.confirm = '1'; b.classList.add('on'); b.innerHTML = icon('trash') + 'Tocca di nuovo per eliminare'; setTimeout(() => { if (b.isConnected) { delete b.dataset.confirm; b.classList.remove('on'); b.innerHTML = icon('trash') + 'Elimina questo brano'; } }, 3000); } break;
     case 'speed': setSpeed(+b.dataset.v); break;
     case 'fx': setAudioOpt(b.dataset.k); break;
+    case 'level': toggleLevel(); break;
+    case 'eq-open': eqState = eqRead(); try { eqState.sys = window.PodGBAndroid.hasSysEq(); } catch (x) { /* ignora */ } openSheet({ type: 'eq' }); break;
+    case 'eq-on': S.settings.eqOn = !S.settings.eqOn; eqApply(); renderSheet(); render(); break;
+    case 'eq-flat': if (eqState?.bands) { eqState.bands.forEach((x) => { x.v = 0; }); S.settings.eqOn = true; eqApply(); renderSheet(); render(); } break;
+    case 'eq-preset': { const p = eqRead(+b.dataset.i); if (p.bands && eqState) { eqState.bands = p.bands; S.settings.eqOn = true; eqApply(); renderSheet(); render(); toast('Preset ' + (eqState.presets?.[+b.dataset.i] || '')); } break; }
+    case 'eq-sys': window.PodGBAndroid.openSysEq(); break;
     case 'auto-dl': toggleAutoDl(b.dataset.feed); break;
     case 'stats-sheet': if (IS_APP) syncNow(false); openSheet({ type: 'stats' }); break;
     case 'stats-range': sheet.range = +b.dataset.r; renderSheet(); break;
@@ -2195,8 +2231,15 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'rssForm') addByUrl($('#rssUrl').value);
   if (e.target.id === 'syncForm') { S.sync = { token: $('#syncToken').value.trim(), gistId: '', last: 0, error: '' }; persist('sync'); syncNow(true); }
 });
+let eqT = 0;
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') searchState.q = e.target.value;
+  if (e.target.classList.contains('eq-r') && eqState?.bands) {
+    const i = +e.target.dataset.band; eqState.bands[i].v = +e.target.value;
+    const d = $('#eqDb' + i); if (d) d.textContent = fmtDb(+e.target.value);
+    if (!S.settings.eqOn) { S.settings.eqOn = true; renderSheet(); render(); }
+    clearTimeout(eqT); eqT = setTimeout(eqApply, 120);
+  }
   if (e.target.id === 'seek') {
     seeking = true;
     const dur = audio.duration || progOf(S.cur).dur || 0;
@@ -2455,6 +2498,7 @@ setInterval(() => { if (!document.hidden) syncNow(false); }, 180000);
     restoreNative(); readNativeSleep(); mergeAutoDownloads(); if (window.PodGBAndroid.previewFrom) window.PodGBAndroid.previewFrom(previewFrom()); if (window.PodGBAndroid.previewMix) window.PodGBAndroid.previewMix(previewMix());
     setTimeout(() => autoCheckUpdate(), 4000);
     if (HAS_FX) window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
+    if (HAS_EQ) { window.PodGBAndroid.setLevel(!!S.settings.level); window.PodGBAndroid.setEq(!!S.settings.eqOn, S.settings.eqLv || ''); }
     if (window.PodGBAndroid.autoDl) window.PodGBAndroid.autoDl(Object.keys(S.settings.autoDl || {}).length > 0);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { mergeAutoDownloads(); readNativeSleep(); } });
   }

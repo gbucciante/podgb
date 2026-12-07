@@ -162,3 +162,8 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 - **Ricevere una playlist**: chi la riceve tocca il file (nella notifica del Bluetooth, in WhatsApp o in File) e sceglie **PodGB**. La playlist compare in Coda → Playlist. Se ha già una playlist con lo stesso nome, vengono aggiunti solo i brani che mancano. In alternativa: Coda → Playlist → **Importa playlist** e scegli il file.
 - Nel browser, "Condividi playlist" scarica il file (o apre la condivisione del telefono), e "Importa playlist" lo legge.
 - **Casuale**: nella playlist il pulsante **Casuale** (anche nel ⋮) la riproduce in ordine casuale senza cambiare l'ordine salvato. In Coda il pulsante **Mescola** rimescola la coda.
+
+## Novità v1.40: volume costante ed equalizzatore (solo app Android)
+- **Volume costante**: chip in Coda, in ogni playlist e nel player (riga Suono). Un compressore sull'uscita abbassa i brani forti e alza quelli deboli, così tutta la playlist suona allo stesso livello. Serve Android 9 o più recente.
+- **Equalizzatore**: chip accanto a Volume costante. Apre un equalizzatore a bande con i preset del telefono (Rock, Classica…), "Piatto" per azzerare e "Attivo" per accenderlo o spegnerlo. Se il telefono ha un suo equalizzatore (per esempio Samsung o Dolby), c'è anche **Apri l'equalizzatore del telefono**.
+- Valgono per tutto quello che PodGB riproduce, anche in Android Auto. Nel browser non ci sono.
