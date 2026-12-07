@@ -27,6 +27,8 @@ const ICONS = {
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   more: '<circle cx="12" cy="5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/>',
   rss: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/>',
+  shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/>',
   upload: '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/>',
   file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
@@ -903,6 +905,13 @@ function sortQueue(by) {
   const lbl = { type: dir > 0 ? 'per tipo: Audio, Video, Podcast' : 'per tipo: Podcast, Video, Audio', name: dir > 0 ? 'per nome A→Z' : 'per nome Z→A', date: dir > 0 ? 'per data, dal più vecchio' : 'per data, dal più recente', added: dir > 0 ? 'come inseriti, dal primo' : 'come inseriti, dall\'ultimo' }[by];
   toast('Coda ordinata ' + lbl);
 }
+const shuffled = (arr) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function shuffleQueue() {
+  if (S.queue.length < 2) return;
+  S.queue = shuffled(S.queue); qSortLast = '';
+  persist('queue'); render();
+  toast('Coda mescolata in ordine casuale');
+}
 /* Trascina con la maniglia per riordinare la coda (dito o mouse) */
 function initQueueDrag() { initDrag('#qList', () => S.queue, () => persist('queue')); }
 /* Stesso trascinamento, riusato anche nelle playlist */
@@ -1265,7 +1274,7 @@ function renderQueue() {
     S.queue.forEach((e) => counts[qType(e)]++);
     const mix = Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `${n} ${Q_TYPES[k][0].toLowerCase()}`).join(' · ');
     const arrow = (k) => (qSortLast === k ? (qSortDir[k] > 0 ? ' ↑' : ' ↓') : '');
-    html += `<div class="row-actions q-head">${!S.cur || audio.paused ? `<button class="btn" data-action="q-play">${icon('play')}${S.cur ? 'Riprendi' : 'Play'}</button>` : `<button class="btn ghost" data-action="q-skip">${icon('next')}Passa al prossimo</button>`}</div>
+    html += `<div class="row-actions q-head">${!S.cur || audio.paused ? `<button class="btn" data-action="q-play">${icon('play')}${S.cur ? 'Riprendi' : 'Play'}</button>` : `<button class="btn ghost" data-action="q-skip">${icon('next')}Passa al prossimo</button>`}${S.queue.length > 1 ? `<button class="btn ghost" data-action="q-shuffle">${icon('shuffle')}Mescola</button>` : ''}</div>
     <div class="chips q-sort"><span class="q-sort-l">${icon('sort')}Ordina</span><button class="chip" data-action="q-sort" data-by="type">Tipo${arrow('type')}</button><button class="chip" data-action="q-sort" data-by="name">Nome${arrow('name')}</button><button class="chip" data-action="q-sort" data-by="date">Data${arrow('date')}</button><button class="chip" data-action="q-sort" data-by="added">Come inseriti${arrow('added')}</button></div>
     ${previewChips(null)}
     <div class="chips q-flow"><span class="q-sort-l">${icon('list')}Quando scegli un brano</span><button class="chip ${S.settings.qflow === 'down' ? 'on' : ''}" data-action="q-flow" data-v="down">Continua dal brano scelto in giù</button><button class="chip ${S.settings.qflow !== 'down' ? 'on' : ''}" data-action="q-flow" data-v="top">Riparte dall'inizio della coda</button></div>
@@ -1317,13 +1326,14 @@ function plTotal(pl) { return pl.items.reduce((a, e) => a + (progOf(e).dur || e.
 function renderPlaylists() {
   setTop('Coda', `<button class="icon-btn" data-action="pl-new" aria-label="Nuova playlist">${icon('plus')}</button>`);
   let html = qChips();
-  if (!S.playlists.length) html += `<div class="empty">${icon('grid')}<h2>Nessuna playlist</h2><p>Crea una playlist e aggiungi video ed episodi dal loro menu con "Aggiungi a playlist".</p><button class="btn" data-action="pl-new">${icon('plus')}Nuova playlist</button></div>`;
+  if (!S.playlists.length) html += `<div class="empty">${icon('grid')}<h2>Nessuna playlist</h2><p>Crea una playlist e aggiungi video ed episodi dal loro menu con "Aggiungi a playlist".</p><div class="row-actions" style="justify-content:center"><button class="btn" data-action="pl-new">${icon('plus')}Nuova playlist</button>${plImportBtn()}</div></div>`;
   else html += `<ul class="list">${S.playlists.map((pl) => {
     const first = pl.items[0];
     return `<li><button class="pod-row" data-action="pl-open" data-pl="${esc(pl.id)}">${artImg(first ? artFor(first) : '', pl.name, 's56')}<span class="meta"><span class="t">${esc(pl.name)}</span><span class="s">${pl.items.length} elementi${plTotal(pl) ? ' · ' + fmtDur(plTotal(pl)) : ''}</span></span></button></li>`;
-  }).join('')}</ul>`;
+  }).join('')}</ul><div class="row-actions" style="margin:14px 0">${plImportBtn()}</div>`;
   view.innerHTML = html;
 }
+const plImportBtn = () => `<label class="btn ghost" for="plFile">${icon('upload')}Importa playlist</label><input type="file" id="plFile" accept=".txt,.json,.podgb,text/plain,application/json" hidden>`;
 function renderPlaylist(v) {
   const pl = plOf(v.id);
   if (!pl) { back(); return; }
@@ -1331,7 +1341,7 @@ function renderPlaylist(v) {
   let html = `<div class="stat"><span>${pl.items.length} elementi</span><span>${plTotal(pl) ? 'Circa ' + fmtDur(plTotal(pl)) : ''}</span></div>`;
   warmEps(pl.items.slice(0, 3));
   if (!pl.items.length) { view.innerHTML = html + `<div class="empty">${icon('list')}<h2>Playlist vuota</h2><p>Apri il menu di un video o di un episodio e scegli "Aggiungi a playlist".</p></div>`; return; }
-  html += `<div class="row-actions" style="margin:4px 0 12px"><button class="btn" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0">${icon('play')}Riproduci tutto</button><button class="btn ghost" data-action="pl-queue" data-pl="${esc(pl.id)}">${icon('queueAdd')}Aggiungi in coda</button></div>${previewChips(pl)}`;
+  html += `<div class="row-actions" style="margin:4px 0 12px"><button class="btn" data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0">${icon('play')}Riproduci tutto</button>${pl.items.length > 1 ? `<button class="btn ghost" data-action="pl-shuffle" data-pl="${esc(pl.id)}">${icon('shuffle')}Casuale</button>` : ''}<button class="btn ghost" data-action="pl-queue" data-pl="${esc(pl.id)}">${icon('queueAdd')}Aggiungi in coda</button></div>${previewChips(pl)}`;
   html += `<ul class="list" id="plList">${pl.items.map((e, i) => {
     epIndex.set(e.id, e);
     const p = progOf(e);
@@ -1708,7 +1718,9 @@ function renderSheet() {
     el.innerHTML = `<div class="grabber"></div><h3>${esc(pl.name)}</h3>
       <form class="searchbox" id="plRenameForm"><input id="plRename" type="text" value="${esc(pl.name)}" autocomplete="off" enterkeyhint="done" aria-label="Nuovo nome"><button class="btn" type="submit">Rinomina</button></form>
       <div class="menu"><button data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0" data-close="1" ${pl.items.length ? '' : 'disabled'}>${icon('play')}Riproduci tutto</button>
+      <button data-action="pl-shuffle" data-pl="${esc(pl.id)}" data-close="1" ${pl.items.length > 1 ? '' : 'disabled'}>${icon('shuffle')}Riproduci in ordine casuale</button>
       <button data-action="pl-queue" data-pl="${esc(pl.id)}" data-close="1" ${pl.items.length ? '' : 'disabled'}>${icon('queueAdd')}Aggiungi tutto in coda</button>
+      <button data-action="pl-share" data-pl="${esc(pl.id)}" data-close="1" ${pl.items.length ? '' : 'disabled'}>${icon('share')}Condividi playlist (Bluetooth, WhatsApp, email…)</button>
       <button data-action="pl-clean" data-pl="${esc(pl.id)}" data-close="1">${icon('check')}Togli quelli già ascoltati</button>
       <button data-action="pl-remove" data-pl="${esc(pl.id)}" class="danger">${icon('trash')}Elimina playlist</button></div>`;
     return;
@@ -1933,6 +1945,59 @@ async function importOpml(file) {
   go('subs');
   refreshAll(true);
 }
+/* ---------- Condivisione playlist tra utenti PodGB (file .podgb.txt: il Bluetooth di Android accetta solo alcuni tipi, il testo sì) ---------- */
+function plFileData(pl) {
+  return { podgb: 'playlist', v: 1, name: pl.name, at: new Date().toISOString(),
+    items: pl.items.map((e) => { const o = { ...slimEp(e), image: e.image || '' }; delete o.qAt; delete o.qmode; delete o.when; return o; }) };
+}
+function plShare(pl) {
+  const json = JSON.stringify(plFileData(pl));
+  const fname = (pl.name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'playlist') + '.podgb.txt';
+  const text = `Playlist PodGB "${pl.name}" (${pl.items.length} elementi). Apri il file con PodGB per importarla.`;
+  if (IS_APP && window.PodGBAndroid.shareFile) { window.PodGBAndroid.shareFile(json, fname, 'Condividi "' + pl.name + '"', text); return; }
+  const file = new File([json], fname, { type: 'text/plain' });
+  if (!IS_APP && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file], title: pl.name, text }).catch(() => {});
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = fname;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`Salvato "${fname}": mandalo all'altra persona, che lo apre con Importa playlist`, 5000);
+}
+function plImportText(txt) {
+  let d;
+  try { d = JSON.parse(txt); } catch (e) { d = null; }
+  if (!d || d.podgb !== 'playlist' || !Array.isArray(d.items)) { toast('Questo file non è una playlist di PodGB', 4000); return; }
+  const name = String(d.name || 'Playlist condivisa').trim().slice(0, 80) || 'Playlist condivisa';
+  const items = d.items.filter((e) => e && typeof e.id === 'string' && typeof e.url === 'string' && /^https?:/.test(e.url)).map((e) => ({
+    id: e.id, title: String(e.title || ''), url: e.url, podTitle: String(e.podTitle || ''), feed: String(e.feed || ''),
+    image: /^https?:/.test(e.image || '') ? e.image : '', podArt: /^https?:/.test(e.art || '') ? e.art : '',
+    dur: +e.dur || 0, date: +e.date || 0, desc: '', type: String(e.type || ''), yt: typeof e.yt === 'string' ? e.yt : undefined }));
+  if (!items.length) { toast('La playlist ricevuta è vuota', 4000); return; }
+  let pl = S.playlists.find((x) => x.name === name), added = 0;
+  const isNew = !pl;
+  if (!pl) { pl = { id: 'pl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, items: [], t: Date.now() }; S.playlists.push(pl); }
+  const have = new Set(pl.items.map((e) => e.id));
+  for (const e of items) if (!have.has(e.id)) { pl.items.push(e); have.add(e.id); added++; }
+  pl.t = Date.now();
+  persist('playlists');
+  closeSheet();
+  qView = 'pl'; go('queue'); push({ view: 'pl', id: pl.id });
+  toast(isNew ? `Playlist "${name}" importata: ${added} elementi` : (added ? `"${name}" c'era già: aggiunti ${added} elementi nuovi` : `"${name}" c'era già, con gli stessi elementi`), 5000);
+}
+let appReady = false;
+function takeNativeImport() {
+  if (!appReady || !IS_APP || !window.PodGBAndroid.takeImport) return;
+  let t = '';
+  try { t = window.PodGBAndroid.takeImport() || ''; } catch (e) { return; }
+  if (t === '!big') { toast('File troppo grande per essere una playlist', 4000); return; }
+  if (t === '!err') { toast('Non riesco a leggere il file ricevuto', 4000); return; }
+  if (t) plImportText(t);
+}
+
 function exportOpml() {
   const body = S.subs.map((s) => `    <outline type="rss" text="${esc(s.title)}" title="${esc(s.title)}" xmlUrl="${esc(s.feedUrl)}"/>`).join('\n');
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Iscrizioni PodGB</title></head>\n  <body>\n${body}\n  </body>\n</opml>\n`;
@@ -2016,6 +2081,11 @@ document.addEventListener('click', async (e) => {
     case 'remote-close': window.PodGBAndroid.remoteClose(); remote = { state: 'off' }; paintRemote(); renderSheet(); break;
     case 'remote-btn': remoteCmd(b.dataset.cmd); break;
     case 'pl-queue': { const pl = plOf(b.dataset.pl); if (pl) plToQueue(pl); break; }
+    case 'pl-shuffle': { const pl = plOf(b.dataset.pl); if (!pl || !pl.items.length) break; const mix = shuffled(pl.items);
+      if (remoteOn()) { remoteCmd('play', mix[0]); mix.slice(1).forEach((e) => remoteCmd('queue', e, false, true)); } else plPlay({ name: pl.name, items: mix }, 0);
+      toast(`"${pl.name}" in ordine casuale`); break; }
+    case 'q-shuffle': shuffleQueue(); break;
+    case 'pl-share': { const pl = plOf(b.dataset.pl); if (pl) plShare(pl); break; }
     case 'pl-up': case 'pl-down': { const pl = plOf(b.dataset.pl); const i = +b.dataset.i, j = i + (a === 'pl-up' ? -1 : 1); if (pl && pl.items[j]) { [pl.items[i], pl.items[j]] = [pl.items[j], pl.items[i]]; pl.t = Date.now(); persist('playlists'); render(); } break; }
     case 'pl-del': { const pl = plOf(b.dataset.pl); if (pl) { pl.items.splice(+b.dataset.i, 1); pl.t = Date.now(); persist('playlists'); render(); } break; }
     case 'pl-clean': { const pl = plOf(b.dataset.pl); if (pl) { const n = pl.items.length; pl.items = pl.items.filter((e) => !progOf(e).done); persist('playlists'); render(); toast(`Tolti ${n - pl.items.length} elementi`); } break; }
@@ -2143,6 +2213,7 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.id === 'opmlFile' && e.target.files[0]) { closeSheet(); importOpml(e.target.files[0]); }
   if (e.target.id === 'npFile' && e.target.files[0]) { closeSheet(); importNewPipe(e.target.files[0]); }
+  if (e.target.id === 'plFile' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; plImportText(await f.text()); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && sheet) closeSheet();
@@ -2202,6 +2273,7 @@ window.__podgbNative = (type, d) => {
   if (remoteEvent(type, d)) return;
   if (type === 'videonext' && d.ep) { const e = S.queue.find((q) => q.id === d.ep.id) || findEp(d.ep.id) || d.ep; playQueueItem({ ...e, qmode: 'video' }); return; }
   if (type === 'npbackup') { importNewPipeBackup(d || {}); return; }
+  if (type === 'plimport') { takeNativeImport(); return; }
   if (type === 'queue') { if (d.fresh) for (const e of d.items || []) if (S.prog[e.id]?.done) S.prog[e.id] = { ...S.prog[e.id], done: false, pos: 0, t: Date.now() };
     S.queue = (d.items || []).map((e) => findEp(e.id) || e); applyingRemote = true; persist('queue'); if (d.fresh) persist('prog'); applyingRemote = false; render(); return; }
   if (type === 'update') { onUpdateInfo(d); return; }
@@ -2390,6 +2462,7 @@ setInterval(() => { if (!document.hidden) syncNow(false); }, 180000);
   scheduleSync(1500);
   go(S.subs.length ? 'new' : 'search');
   updateMini();
+  appReady = true; takeNativeImport();
   const stale = S.subs.some((s) => Date.now() - (s.lastFetched || 0) > 3600000);
   if (stale && navigator.onLine !== false) refreshAll(true);
 })();

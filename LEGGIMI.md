@@ -156,3 +156,9 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 
 ## Novità v1.38: anteprima
 - L'ultimo brano dell'anteprima sfuma con un fade out di 6 secondi, così la fine non è brusca.
+
+## Novità v1.39: condividere una playlist e ordine casuale
+- **Condividi playlist**: apri una playlist → ⋮ → **Condividi playlist**. Si apre il menu di condivisione di Android: scegli **Bluetooth**, WhatsApp, email o Quick Share. Parte un piccolo file `Nome.podgb.txt` con i titoli e i link dei brani (non l'audio).
+- **Ricevere una playlist**: chi la riceve tocca il file (nella notifica del Bluetooth, in WhatsApp o in File) e sceglie **PodGB**. La playlist compare in Coda → Playlist. Se ha già una playlist con lo stesso nome, vengono aggiunti solo i brani che mancano. In alternativa: Coda → Playlist → **Importa playlist** e scegli il file.
+- Nel browser, "Condividi playlist" scarica il file (o apre la condivisione del telefono), e "Importa playlist" lo legge.
+- **Casuale**: nella playlist il pulsante **Casuale** (anche nel ⋮) la riproduce in ordine casuale senza cambiare l'ordine salvato. In Coda il pulsante **Mescola** rimescola la coda.
