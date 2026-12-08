@@ -171,3 +171,6 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 ## Novità v1.41: dividere e unire le playlist
 - **Dividi in più playlist** (playlist → ⋮): in parti uguali (2-6), a blocchi di N brani (5, 10, 20…) oppure tagliando dopo un brano scelto. Vedi l'anteprima del risultato prima di confermare. Le nuove si chiamano "Nome 1", "Nome 2"… Di base l'originale viene sostituita; con **Tieni anche la playlist originale** resta.
 - **Unisci playlist** (playlist → ⋮ → Unisci con altre playlist, oppure il pulsante in fondo all'elenco delle playlist): tocca le playlist nell'ordine in cui le vuoi, scegli il nome e premi Unisci. I doppioni compaiono una volta sola. Di base le playlist di partenza vengono tolte; con **Tieni anche le playlist di partenza** restano.
+
+## Novità v1.42: volume costante più morbido
+- Tolto il colpo forte tra una canzone e l'altra con **Volume costante** acceso: gli effetti ora si agganciano prima che il brano parta, ogni brano entra con una dissolvenza di 0,8 secondi e il compressore è più delicato (+6 dB invece di +9, non rialza il fruscio nel silenzio tra due brani).
