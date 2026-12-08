@@ -28,6 +28,8 @@ const ICONS = {
   more: '<circle cx="12" cy="5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/>',
   rss: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/>',
   eq: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/>',
+  split: '<path d="M12 3v6"/><path d="M12 9 5 16v5"/><path d="m12 9 7 7v5"/><path d="m2 19 3 2 3-2"/><path d="m16 19 3 2 3-2"/>',
+  merge: '<path d="M5 3v5l7 7v6"/><path d="M19 3v5l-7 7"/><path d="m9 18 3 3 3-3"/>',
   shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/>',
   upload: '<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/>',
@@ -1358,7 +1360,7 @@ function renderPlaylists() {
   else html += `<ul class="list">${S.playlists.map((pl) => {
     const first = pl.items[0];
     return `<li><button class="pod-row" data-action="pl-open" data-pl="${esc(pl.id)}">${artImg(first ? artFor(first) : '', pl.name, 's56')}<span class="meta"><span class="t">${esc(pl.name)}</span><span class="s">${pl.items.length} elementi${plTotal(pl) ? ' · ' + fmtDur(plTotal(pl)) : ''}</span></span></button></li>`;
-  }).join('')}</ul><div class="row-actions" style="margin:14px 0">${plImportBtn()}</div>`;
+  }).join('')}</ul><div class="row-actions" style="margin:14px 0">${S.playlists.length > 1 ? `<button class="btn ghost" data-action="pl-merge">${icon('merge')}Unisci playlist</button>` : ''}${plImportBtn()}</div>`;
   view.innerHTML = html;
 }
 const plImportBtn = () => `<label class="btn ghost" for="plFile">${icon('upload')}Importa playlist</label><input type="file" id="plFile" accept=".txt,.json,.podgb,text/plain,application/json" hidden>`;
@@ -1382,7 +1384,7 @@ function renderPlaylist(v) {
 function plCreate(name, ep) {
   name = (name || '').trim();
   if (!name) { toast('Scrivi un nome per la playlist'); return null; }
-  const pl = { id: 'pl' + Date.now().toString(36), name, items: [], t: Date.now() };
+  const pl = { id: newPlId(), name, items: [], t: Date.now() };
   S.playlists.push(pl);
   if (ep) pl.items.push({ ...ep, podArt: artFor(ep) });
   persist('playlists');
@@ -1736,6 +1738,8 @@ function renderSheet() {
     return;
   }
   if (sheet.type === 'eq') { el.innerHTML = eqHtml(); return; }
+  if (sheet.type === 'pl-split') { const pl = plOf(sheet.pl); if (!pl) { closeSheet(); return; } el.innerHTML = plSplitHtml(pl); return; }
+  if (sheet.type === 'pl-merge') { el.innerHTML = plMergeHtml(); return; }
   if (sheet.type === 'pl-new') {
     el.innerHTML = `<div class="grabber"></div><h3>Nuova playlist</h3><form class="searchbox" id="plNewForm"><input id="plName" type="text" placeholder="Nome della playlist" autocomplete="off" enterkeyhint="done" aria-label="Nome della playlist"><button class="btn" type="submit">${icon('plus')}Crea</button></form>`;
     setTimeout(() => $('#plName')?.focus(), 50);
@@ -1749,6 +1753,8 @@ function renderSheet() {
       <div class="menu"><button data-action="pl-play" data-pl="${esc(pl.id)}" data-i="0" data-close="1" ${pl.items.length ? '' : 'disabled'}>${icon('play')}Riproduci tutto</button>
       <button data-action="pl-shuffle" data-pl="${esc(pl.id)}" data-close="1" ${pl.items.length > 1 ? '' : 'disabled'}>${icon('shuffle')}Riproduci in ordine casuale</button>
       <button data-action="pl-queue" data-pl="${esc(pl.id)}" data-close="1" ${pl.items.length ? '' : 'disabled'}>${icon('queueAdd')}Aggiungi tutto in coda</button>
+      <button data-action="pl-split" data-pl="${esc(pl.id)}" ${pl.items.length > 1 ? '' : 'disabled'}>${icon('split')}Dividi in più playlist</button>
+      <button data-action="pl-merge" data-pl="${esc(pl.id)}" ${S.playlists.length > 1 ? '' : 'disabled'}>${icon('merge')}Unisci con altre playlist</button>
       <button data-action="pl-share" data-pl="${esc(pl.id)}" data-close="1" ${pl.items.length ? '' : 'disabled'}>${icon('share')}Condividi playlist (Bluetooth, WhatsApp, email…)</button>
       <button data-action="pl-clean" data-pl="${esc(pl.id)}" data-close="1">${icon('check')}Togli quelli già ascoltati</button>
       <button data-action="pl-remove" data-pl="${esc(pl.id)}" class="danger">${icon('trash')}Elimina playlist</button></div>`;
@@ -1975,6 +1981,69 @@ async function importOpml(file) {
   go('subs');
   refreshAll(true);
 }
+/* ---------- Dividere e unire playlist ---------- */
+const newPlId = () => 'pl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const SPLIT_PARTS = [2, 3, 4, 5, 6];
+const SPLIT_SIZES = [5, 10, 15, 20, 25, 30, 50];
+function plChunks(items, sp) {
+  const n = items.length;
+  if (sp.mode === 'parts') { const k = Math.min(sp.n, n), out = []; let i = 0; for (let j = 0; j < k; j++) { const size = Math.floor(n / k) + (j < n % k ? 1 : 0); out.push(items.slice(i, i + size)); i += size; } return out; }
+  if (sp.mode === 'at') return [items.slice(0, sp.n), items.slice(sp.n)].filter((c) => c.length);
+  const out = []; for (let i = 0; i < n; i += sp.n) out.push(items.slice(i, i + sp.n)); return out;
+}
+function plSplitHtml(pl) {
+  const sp = sheet.sp || (sheet.sp = { mode: 'parts', n: 2, keep: false });
+  const n = pl.items.length;
+  const chunks = plChunks(pl.items, sp);
+  const ok = chunks.length > 1;
+  return `<div class="grabber"></div><h3>Dividi "${esc(pl.name)}"</h3><div class="sub">${n} elementi</div>
+    <div class="opt-row" style="margin-top:12px"><span class="lbl">In parti uguali</span><div class="chips">${SPLIT_PARTS.filter((k) => k <= n).map((k) => `<button class="chip ${sp.mode === 'parts' && sp.n === k ? 'on' : ''}" data-action="split-opt" data-mode="parts" data-n="${k}">${k} parti</button>`).join('')}</div></div>
+    <div class="opt-row"><span class="lbl">Brani per playlist</span><div class="chips">${SPLIT_SIZES.filter((k) => k < n).map((k) => `<button class="chip ${sp.mode === 'size' && sp.n === k ? 'on' : ''}" data-action="split-opt" data-mode="size" data-n="${k}">${k} brani</button>`).join('') || '<span class="hint">Playlist troppo corta</span>'}</div></div>
+    <div class="opt-row"><span class="lbl">Oppure taglia dopo il brano</span><select id="splitAt" class="split-at" aria-label="Taglia dopo il brano"><option value="">Scegli un brano…</option>${pl.items.slice(0, -1).map((e, i) => `<option value="${i + 1}" ${sp.mode === 'at' && sp.n === i + 1 ? 'selected' : ''}>${i + 1}. ${esc(e.title)}</option>`).join('')}</select></div>
+    <div class="opt-row"><span class="lbl">Risultato</span><div class="split-prev">${chunks.map((c, i) => `<div><b>${esc(pl.name)} ${i + 1}</b> · ${c.length} elementi <span class="s">da "${esc(c[0].title)}"</span></div>`).join('')}</div></div>
+    <div class="chips" style="margin:10px 0"><button class="chip ${sp.keep ? 'on' : ''}" data-action="split-keep">${icon(sp.keep ? 'check' : 'list')}Tieni anche la playlist originale</button></div>
+    <div class="row-actions"><button class="btn" data-action="split-go" ${ok ? '' : 'disabled'}>${icon('split')}Dividi in ${chunks.length} playlist</button></div>`;
+}
+function plSplitDo() {
+  const pl = plOf(sheet?.pl); const sp = sheet?.sp;
+  if (!pl || !sp) return;
+  const chunks = plChunks(pl.items, sp);
+  if (chunks.length < 2) return;
+  const at = S.playlists.indexOf(pl), now = Date.now();
+  const made = chunks.map((c, i) => ({ id: newPlId(), name: `${pl.name} ${i + 1}`, items: c.map((e) => ({ ...e })), t: now }));
+  S.playlists.splice(sp.keep ? at + 1 : at, sp.keep ? 0 : 1, ...made);
+  persist('playlists'); closeSheet();
+  qView = 'pl'; go('queue');
+  toast(`"${pl.name}" divisa in ${made.length} playlist${sp.keep ? ' (l\'originale resta)' : ''}`, 4000);
+}
+function plMergeHtml() {
+  const m = sheet;
+  const sel = m.sel || (m.sel = m.pl ? [m.pl] : []);
+  const chosen = sel.map(plOf).filter(Boolean);
+  const tot = new Set(chosen.flatMap((p) => p.items.map((e) => e.id))).size;
+  const def = chosen[0] ? chosen[0].name : '';
+  return `<div class="grabber"></div><h3>Unisci playlist</h3><div class="sub">Tocca le playlist da unire, nell'ordine in cui le vuoi</div>
+    <div class="menu merge-list">${S.playlists.map((p) => { const k = sel.indexOf(p.id); return `<button data-action="merge-pick" data-pl="${esc(p.id)}" class="${k >= 0 ? 'on' : ''}"><span class="merge-n">${k >= 0 ? k + 1 : ''}</span>${esc(p.name)} · ${p.items.length}</button>`; }).join('')}</div>
+    <form class="searchbox" id="plMergeForm" style="margin-top:10px"><input id="mergeName" type="text" value="${esc(m.name ?? def)}" placeholder="Nome della nuova playlist" autocomplete="off" aria-label="Nome della playlist unita"><button class="btn" type="submit" ${chosen.length > 1 ? '' : 'disabled'}>${icon('merge')}Unisci</button></form>
+    <div class="hint">${chosen.length > 1 ? `${chosen.length} playlist → ${tot} elementi (i doppioni compaiono una volta sola)` : 'Scegli almeno due playlist'}</div>
+    <div class="chips" style="margin:10px 0"><button class="chip ${m.keep ? 'on' : ''}" data-action="merge-keep">${icon(m.keep ? 'check' : 'list')}Tieni anche le playlist di partenza</button></div>`;
+}
+function plMergeDo(name) {
+  const m = sheet;
+  const chosen = (m?.sel || []).map(plOf).filter(Boolean);
+  if (chosen.length < 2) return;
+  name = (name || '').trim() || chosen[0].name;
+  const seen = new Set(), items = [];
+  for (const p of chosen) for (const e of p.items) if (!seen.has(e.id)) { seen.add(e.id); items.push({ ...e }); }
+  const at = Math.min(...chosen.map((p) => S.playlists.indexOf(p)));
+  const merged = { id: newPlId(), name, items, t: Date.now() };
+  if (!m.keep) { const ids = new Set(chosen.map((p) => p.id)); S.playlists = S.playlists.filter((p) => !ids.has(p.id)); }
+  S.playlists.splice(Math.min(at, S.playlists.length), 0, merged);
+  persist('playlists'); closeSheet();
+  qView = 'pl'; go('queue'); push({ view: 'pl', id: merged.id });
+  toast(`Unite ${chosen.length} playlist in "${name}": ${items.length} elementi`, 4000);
+}
+
 /* ---------- Condivisione playlist tra utenti PodGB (file .podgb.txt: il Bluetooth di Android accetta solo alcuni tipi, il testo sì) ---------- */
 function plFileData(pl) {
   return { podgb: 'playlist', v: 1, name: pl.name, at: new Date().toISOString(),
@@ -2115,6 +2184,13 @@ document.addEventListener('click', async (e) => {
       if (remoteOn()) { remoteCmd('play', mix[0]); mix.slice(1).forEach((e) => remoteCmd('queue', e, false, true)); } else plPlay({ name: pl.name, items: mix }, 0);
       toast(`"${pl.name}" in ordine casuale`); break; }
     case 'q-shuffle': shuffleQueue(); break;
+    case 'pl-split': openSheet({ type: 'pl-split', pl: b.dataset.pl }); break;
+    case 'split-opt': if (sheet?.type === 'pl-split') { sheet.sp = { ...sheet.sp, mode: b.dataset.mode, n: +b.dataset.n }; renderSheet(); } break;
+    case 'split-keep': if (sheet?.type === 'pl-split') { sheet.sp.keep = !sheet.sp.keep; renderSheet(); } break;
+    case 'split-go': plSplitDo(); break;
+    case 'pl-merge': openSheet({ type: 'pl-merge', pl: b.dataset.pl || null }); break;
+    case 'merge-pick': if (sheet?.type === 'pl-merge') { const id = b.dataset.pl, k = sheet.sel.indexOf(id); sheet.name = $('#mergeName')?.value; if (k >= 0) sheet.sel.splice(k, 1); else sheet.sel.push(id); renderSheet(); } break;
+    case 'merge-keep': if (sheet?.type === 'pl-merge') { sheet.name = $('#mergeName')?.value; sheet.keep = !sheet.keep; renderSheet(); } break;
     case 'pl-share': { const pl = plOf(b.dataset.pl); if (pl) plShare(pl); break; }
     case 'pl-up': case 'pl-down': { const pl = plOf(b.dataset.pl); const i = +b.dataset.i, j = i + (a === 'pl-up' ? -1 : 1); if (pl && pl.items[j]) { [pl.items[i], pl.items[j]] = [pl.items[j], pl.items[i]]; pl.t = Date.now(); persist('playlists'); render(); } break; }
     case 'pl-del': { const pl = plOf(b.dataset.pl); if (pl) { pl.items.splice(+b.dataset.i, 1); pl.t = Date.now(); persist('playlists'); render(); } break; }
@@ -2226,6 +2302,7 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   if (e.target.id === 'searchForm') doSearch($('#q').value);
   if (e.target.id === 'plMoveForm') { const mv = sheet; const pl = plCreate($('#plName').value, null); if (pl && mv?.type === 'pl-move') { closeSheet(); plMove(mv.pl, mv.id, pl.id); } }
+  if (e.target.id === 'plMergeForm') { plMergeDo($('#mergeName').value); }
   if (e.target.id === 'plNewForm') { const ep = sheet?.type === 'pl-pick' ? sheet.ep : null; if (plCreate($('#plName').value, ep)) { closeSheet(); render(); } }
   if (e.target.id === 'plRenameForm') { const pl = plOf(sheet?.pl); const n = $('#plRename').value.trim(); if (pl && n) { pl.name = n; pl.t = Date.now(); persist('playlists'); closeSheet(); render(); toast('Playlist rinominata'); } }
   if (e.target.id === 'rssForm') addByUrl($('#rssUrl').value);
@@ -2256,6 +2333,7 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.id === 'opmlFile' && e.target.files[0]) { closeSheet(); importOpml(e.target.files[0]); }
   if (e.target.id === 'npFile' && e.target.files[0]) { closeSheet(); importNewPipe(e.target.files[0]); }
+  if (e.target.id === 'splitAt' && sheet?.type === 'pl-split' && e.target.value) { sheet.sp = { ...sheet.sp, mode: 'at', n: +e.target.value }; renderSheet(); }
   if (e.target.id === 'plFile' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; plImportText(await f.text()); }
 });
 document.addEventListener('keydown', (e) => {

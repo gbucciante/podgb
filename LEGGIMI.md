@@ -167,3 +167,7 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 - **Volume costante**: chip in Coda, in ogni playlist e nel player (riga Suono). Un compressore sull'uscita abbassa i brani forti e alza quelli deboli, così tutta la playlist suona allo stesso livello. Serve Android 9 o più recente.
 - **Equalizzatore**: chip accanto a Volume costante. Apre un equalizzatore a bande con i preset del telefono (Rock, Classica…), "Piatto" per azzerare e "Attivo" per accenderlo o spegnerlo. Se il telefono ha un suo equalizzatore (per esempio Samsung o Dolby), c'è anche **Apri l'equalizzatore del telefono**.
 - Valgono per tutto quello che PodGB riproduce, anche in Android Auto. Nel browser non ci sono.
+
+## Novità v1.41: dividere e unire le playlist
+- **Dividi in più playlist** (playlist → ⋮): in parti uguali (2-6), a blocchi di N brani (5, 10, 20…) oppure tagliando dopo un brano scelto. Vedi l'anteprima del risultato prima di confermare. Le nuove si chiamano "Nome 1", "Nome 2"… Di base l'originale viene sostituita; con **Tieni anche la playlist originale** resta.
+- **Unisci playlist** (playlist → ⋮ → Unisci con altre playlist, oppure il pulsante in fondo all'elenco delle playlist): tocca le playlist nell'ordine in cui le vuoi, scegli il nome e premi Unisci. I doppioni compaiono una volta sola. Di base le playlist di partenza vengono tolte; con **Tieni anche le playlist di partenza** restano.

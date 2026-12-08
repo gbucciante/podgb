@@ -416,3 +416,11 @@ body.has-remote { padding-top: 64px; }
 .eq-band .eq-hz { color: var(--muted); font-weight: 600; }
 .eq-band .eq-db { text-align: right; font-variant-numeric: tabular-nums; }
 .eq-band input[type=range] { width: 100%; accent-color: var(--accent, #2e7d5b); }
+
+/* Dividere e unire playlist (v1.41) */
+.split-at { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line, #d5dbd6); background: var(--surface-2); color: var(--ink); font: inherit; }
+.split-prev { display: grid; gap: 6px; font-size: 14px; }
+.split-prev .s { color: var(--muted); font-size: 12px; }
+.merge-list button.on { background: var(--surface-2); font-weight: 600; }
+.merge-n { display: inline-grid; place-items: center; min-width: 24px; height: 24px; border-radius: 12px; border: 1.5px solid var(--muted); font-size: 12px; font-weight: 700; flex: none; }
+.merge-list button.on .merge-n { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
