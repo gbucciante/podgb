@@ -1196,6 +1196,8 @@ function renderYtResults(items) {
 /* Telecomando del passeggero (Bluetooth, solo nell'APK) */
 let remote = { state: 'off' };       // lato passeggero
 const remotePeers = new Set();       // lato auto: telecomandi collegati
+let remoteHostLive = true;           // lato auto: false = in attesa del Bluetooth
+const btHasPerm = () => !window.PodGBAndroid.btHasPerm || window.PodGBAndroid.btHasPerm();
 const remoteOn = () => remote.state === 'on';
 function remoteCmd(cmd, ep, next, quiet) {
   const msg = { cmd };
@@ -1231,7 +1233,14 @@ function remoteEvent(type, d) {
     paintRemote(); if (sheet?.type === 'remote') renderSheet();
     return true;
   }
-  if (type === 'remotehost') { if (!d.on && S.settings.remoteHost) { S.settings.remoteHost = false; persist('settings'); if (d.error) toast('Telecomando: ' + d.error, 4500); } if (sheet?.type === 'remote') renderSheet(); return true; }
+  if (type === 'remotehost') {
+    remoteHostLive = !!d.on;
+    if (d.error && S.settings.remoteHost) { S.settings.remoteHost = false; persist('settings'); toast('Telecomando: ' + d.error, 4500); }
+    else if (d.waiting && S.settings.remoteHost) toast('Acceso: riceverai i comandi appena accendi il Bluetooth', 4000);
+    else if (d.wanted === undefined && !d.on && S.settings.remoteHost) { S.settings.remoteHost = false; persist('settings'); }
+    if (sheet?.type === 'remote') renderSheet(); return true;
+  }
+  if (type === 'btperm') { if (!d.ok) toast('Senza il permesso "Dispositivi nelle vicinanze" il telecomando non funziona', 4500); if (sheet?.type === 'remote') renderSheet(); return true; }
   if (type === 'remotepeer') { if (d.on) { remotePeers.add(d.name); toast(`${d.name} è collegato come telecomando`); } else remotePeers.delete(d.name); if (sheet?.type === 'remote') renderSheet(); return true; }
   if (type === 'remotequeue') { enqueue(d.ep, !!d.next); toast(`${d.from} ha messo in coda: ${d.ep.title}`, 3500); return true; }
   if (type === 'toast') { toast(d.text, 3500); return true; }
@@ -1704,10 +1713,12 @@ function renderSheet() {
       <div class="sub">Il passeggero sceglie dal suo telefono e PodGB suona sul telefono collegato all'auto. I due telefoni devono essere associati via Bluetooth una volta, dalle impostazioni di Android.</div>
       <div class="section-label">Questo telefono è collegato all'auto</div>
       <div class="menu"><button data-action="remote-host">${icon(host ? 'check' : 'headphones')}${host ? 'Ricevo comandi dal passeggero (tocca per spegnere)' : 'Ricevi comandi dal passeggero'}</button></div>
+      ${host && !remoteHostLive ? '<p class="hint">In attesa del Bluetooth: accendilo e PodGB riceverà i comandi.</p>' : ''}
       ${host && remotePeers.size ? `<p class="hint">Collegato: ${esc([...remotePeers].join(', '))}</p>` : ''}
       <div class="section-label">Sono il passeggero</div>
       ${remote.state === 'on' ? `<p class="hint">Collegato a <b>${esc(remote.name)}</b>. Ascolta, In coda e le playlist ora partono sul suo telefono.</p><div class="menu"><button data-action="remote-close" class="danger">${icon('close')}Scollega</button></div>`
         : remote.state === 'connecting' ? `<p class="hint">Mi collego a ${esc(remote.name)}…</p>`
+        : !btHasPerm() ? `<p class="hint">Per vedere i telefoni associati PodGB ha bisogno del permesso "Dispositivi nelle vicinanze".</p><div class="menu"><button data-action="remote-perm">${icon('check')}Consenti</button></div>`
         : !window.PodGBAndroid.btOn() ? '<p class="hint">Accendi il Bluetooth per vedere i telefoni associati.</p>'
         : devs.length ? `<div class="menu">${devs.map((d) => `<button data-action="remote-connect" data-addr="${esc(d.address)}" data-name="${esc(d.name)}">${icon(d.phone ? 'headphones' : 'external')}${esc(d.name)}</button>`).join('')}</div><p class="hint">Scegli il telefono collegato all'auto.</p>`
         : '<p class="hint">Nessun dispositivo associato. Associa i due telefoni dalle impostazioni Bluetooth di Android, poi torna qui.</p>'}`;
@@ -2176,6 +2187,7 @@ document.addEventListener('click', async (e) => {
     case 'np-backup': window.PodGBAndroid.pickNewPipeBackup(); break;
     case 'remote-sheet': openSheet({ type: 'remote' }); break;
     case 'remote-host': remoteHostToggle(); break;
+    case 'remote-perm': if (window.PodGBAndroid.btPermission()) renderSheet(); break;
     case 'remote-connect': if (window.PodGBAndroid.btPermission()) { remote = { state: 'connecting', name: b.dataset.name }; window.PodGBAndroid.remoteConnect(b.dataset.addr); paintRemote(); renderSheet(); } else toast('Concedi il permesso "Dispositivi nelle vicinanze" e riprova', 4000); break;
     case 'remote-close': window.PodGBAndroid.remoteClose(); remote = { state: 'off' }; paintRemote(); renderSheet(); break;
     case 'remote-btn': remoteCmd(b.dataset.cmd); break;

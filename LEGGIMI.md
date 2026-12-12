@@ -174,3 +174,10 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 
 ## Novità v1.42: volume costante più morbido
 - Tolto il colpo forte tra una canzone e l'altra con **Volume costante** acceso: gli effetti ora si agganciano prima che il brano parta, ogni brano entra con una dissolvenza di 0,8 secondi e il compressore è più delicato (+6 dB invece di +9, non rialza il fruscio nel silenzio tra due brani).
+
+## Novità v1.43: telecomando del passeggero più affidabile
+- **Funziona anche solo con Android Auto**: sul telefono dell'auto "Ricevi comandi dal passeggero" resta attivo anche se non apri PodGB sul telefono; basta che PodGB sia aperto in Android Auto.
+- **Bluetooth spento e riacceso**: prima il telecomando smetteva di funzionare fino al riavvio dell'app (e con il Bluetooth spento all'apertura l'opzione si spegneva da sola). Ora resta acceso e riparte da solo quando il Bluetooth si riaccende.
+- **Collegamento**: il telefono del passeggero prova 3 volte prima di arrendersi, e i telefoni compaiono in cima alla lista, prima di auto e cuffie.
+- **Ordine dei comandi**: mandando una playlist dal telefono del passeggero, i brani arrivano in coda nell'ordine giusto (prima potevano mescolarsi).
+- **Permesso Bluetooth**: se manca, il pannello lo dice e c'è il pulsante "Consenti", invece della scritta sbagliata "Nessun dispositivo associato".

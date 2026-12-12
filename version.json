@@ -1,6 +1,6 @@
 {
- "versionCode": 43,
- "versionName": "1.42",
- "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=43",
- "notes": "Dividi e unisci playlist. Volume costante senza il colpo forte tra una canzone e l'altra."
+ "versionCode": 44,
+ "versionName": "1.43",
+ "apk": "https://gbucciante.github.io/podgb/PodGB.apk?v=44",
+ "notes": "Telecomando del passeggero più affidabile: funziona anche solo con Android Auto, riparte da solo quando riaccendi il Bluetooth, playlist in ordine giusto."
 }
