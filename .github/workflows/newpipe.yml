@@ -1,0 +1,114 @@
+# Ogni giorno controlla se e' uscito un nuovo NewPipe Extractor; se si', costruisce il modulo YouTube di PodGB,
+# e lo pubblica in newpipe/ sul sito (con sha256). L'app lo scarica da sola (vedi newpipe-build/LEGGIMI.md).
+name: Aggiorna NewPipe Extractor
+on:
+  push:
+    branches: [main]
+    paths: ["newpipe-build/**", ".github/workflows/newpipe.yml"]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Ricostruisci anche se la versione e' la stessa (nuova revisione)"
+        type: boolean
+        default: false
+      tag:
+        description: "Versione da usare (es. v0.27.2); vuoto = l'ultima"
+        required: false
+        default: ""
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: newpipe
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versione da costruire
+        id: ver
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(git ls-remote --tags --refs https://github.com/TeamNewPipe/NewPipeExtractor | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          fi
+          VER=${TAG#v}
+          PUB=$(python3 -c "import json;d=json.load(open('newpipe/engine.json'));print(d['extractor'],d['code'])" 2>/dev/null || echo "$(cat newpipe-build/incluso.txt) 0")
+          PVER=${PUB% *}; PCODE=${PUB#* }
+          IFS=. read -r MA MI PA <<< "$VER"
+          BASE=$((MA*1000000 + MI*10000 + PA*100))
+          BUILD=no
+          # dopo una modifica agli strumenti: prova di costruzione senza pubblicare
+          if [ "${{ github.event_name }}" = "push" ]; then BUILD=yes; CODE=$BASE; echo "check=yes" >> "$GITHUB_OUTPUT"; fi
+          if [ "$VER" != "$PVER" ] && [ "$(printf '%s\n%s\n' "$PVER" "$VER" | sort -V | tail -1)" = "$VER" ]; then BUILD=yes; CODE=$BASE; fi
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then BUILD=yes; CODE=$(( PCODE >= BASE ? PCODE + 1 : BASE + 1 )); fi
+          echo "ultima: $VER, pubblicata: $PVER ($PCODE), costruisco: $BUILD ${CODE:-}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"; echo "code=${CODE:-0}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.ver.outputs.build == 'yes'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Strumenti Android (android.jar, D8)
+        if: steps.ver.outputs.build == 'yes'
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdk"
+          curl -sfL --retry 5 -o "$RUNNER_TEMP/sdk/android-34.jar" https://raw.githubusercontent.com/Sable/android-platforms/master/android-34/android.jar
+          curl -sfL --retry 5 -o "$RUNNER_TEMP/sdk/r8.jar" https://raw.githubusercontent.com/crdroidandroid/android_prebuilts_r8/11.0/r8.jar
+      - name: Costruisci il modulo
+        if: steps.ver.outputs.build == 'yes'
+        env:
+          ANDROID_JAR: ${{ runner.temp }}/sdk/android-34.jar
+          D8_JAR: ${{ runner.temp }}/sdk/r8.jar
+        run: bash newpipe-build/ci-build.sh "${{ steps.ver.outputs.tag }}" "${{ steps.ver.outputs.code }}" "$RUNNER_TEMP/out"
+      - name: Prova veloce su YouTube (solo informativa)
+        id: smoke
+        if: steps.ver.outputs.build == 'yes'
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sfL --retry 5 -o json.jar https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+          mkdir -p smoke && printf 'package it.podgb.yt;\nfinal class EngineVersion { static final String EXTRACTOR = "%s"; }\n' "${{ steps.ver.outputs.ver }}" > EV.java
+          javac -nowarn -cp "json.jar:out/newpipe-android.jar" -d smoke "$GITHUB_WORKSPACE/newpipe-build/engine/src/it/podgb/yt/Engine.java" EV.java
+          cat > Smoke.java <<'J'
+          public class Smoke { public static void main(String[] a) throws Exception {
+            Class<?> k = Class.forName("it.podgb.yt.Engine");
+            k.getMethod("init").invoke(null);
+            String s = (String) k.getMethod("search", String.class).invoke(null, "podcast italiano");
+            System.out.println("ricerca ok: " + s.length() + " caratteri");
+            String r = (String) k.getMethod("audio", String.class).invoke(null, "jNQXAC9IVRw");
+            System.out.println("audio ok: " + r.substring(0, Math.min(120, r.length())));
+          } }
+          J
+          javac -d smoke Smoke.java
+          timeout 120 java -cp "smoke:json.jar:out/newpipe-android.jar" Smoke 2>&1 | tee smoke.log
+      - name: Esito della prova (newpipe/ci-check.json)
+        if: always() && steps.ver.outputs.check == 'yes'
+        run: |
+          mkdir -p newpipe
+          python3 -c "import json,sys,time,os; log=open(os.environ['RUNNER_TEMP']+'/smoke.log').read()[-1500:] if os.path.exists(os.environ['RUNNER_TEMP']+'/smoke.log') else ''; json.dump({'at':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),'extractor':sys.argv[1],'build':os.path.exists(os.environ['RUNNER_TEMP']+'/out/engine.jar'),'smoke':sys.argv[2],'log':log}, open('newpipe/ci-check.json','w'), indent=1)" "${{ steps.ver.outputs.ver }}" "${{ steps.smoke.outcome }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add newpipe/ci-check.json
+          git commit -m "Prova del modulo YouTube" && git push || true
+      - name: Pubblica
+        if: steps.ver.outputs.build == 'yes' && steps.ver.outputs.check != 'yes'
+        run: |
+          set -euo pipefail
+          CODE=${{ steps.ver.outputs.code }}; VER=${{ steps.ver.outputs.ver }}
+          mkdir -p newpipe
+          rm -f newpipe/engine-*.jar
+          cp "$RUNNER_TEMP/out/engine.jar" "newpipe/engine-$CODE.jar"
+          SHA=$(sha256sum "newpipe/engine-$CODE.jar" | cut -d' ' -f1)
+          python3 -c "import json,sys,time; json.dump({'api':1,'code':int(sys.argv[1]),'extractor':sys.argv[2],'url':'engine-'+sys.argv[1]+'.jar','sha256':sys.argv[3],'at':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())}, open('newpipe/engine.json','w'), indent=1)" "$CODE" "$VER" "$SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add newpipe
+          git commit -m "Modulo YouTube: NewPipe Extractor $VER (codice $CODE)"
+          git push
+          curl -s -X POST -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/pages/builds" || true
