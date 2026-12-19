@@ -181,3 +181,12 @@ Le modifiche fatte all'Extractor per farlo girare su Android sono in `android-so
 - **Collegamento**: il telefono del passeggero prova 3 volte prima di arrendersi, e i telefoni compaiono in cima alla lista, prima di auto e cuffie.
 - **Ordine dei comandi**: mandando una playlist dal telefono del passeggero, i brani arrivano in coda nell'ordine giusto (prima potevano mescolarsi).
 - **Permesso Bluetooth**: se manca, il pannello lo dice e c'è il pulsante "Consenti", invece della scritta sbagliata "Nessun dispositivo associato".
+
+## Novità v1.44: capitoli, ricerca, impostazioni per podcast, backup, notifiche, YouTube aggiornabile, Android Auto
+- **Capitoli e trascrizioni**: se il podcast li pubblica (Podcasting 2.0 o Podlove), nel player compaiono il capitolo in corso e i pulsanti capitolo precedente/successivo; dalla scheda dell'episodio si apre l'elenco dei capitoli o la trascrizione, con ricerca nel testo, tocco su una frase per saltare lì e "Segui l'audio".
+- **Ricerca nei tuoi episodi**: in Cerca, il chip "Nei miei episodi" cerca in titoli e note di tutte le iscrizioni, con filtri non ascoltati/in corso/scaricati, durata e podcast.
+- **Per singolo podcast** (menu ⋮ del podcast → "Velocità e salta sigla/finale"): velocità ricordata, secondi da saltare all'inizio (sigla) e alla fine. Nel player c'è anche "Ricorda per questo podcast".
+- **Backup locale** (Iscrizioni ⋮ → Backup): esporta un file con iscrizioni, coda, playlist, progressi e impostazioni (in Download/PodGB sul telefono), lo condivide o fa un backup automatico settimanale. Il ripristino unisce o sostituisce. L'OPML resta per le sole iscrizioni.
+- **Notifiche nuovi episodi**: per podcast (menu ⋮) o per tutti (Iscrizioni ⋮). Il telefono controlla ogni 2 ore circa e la notifica ha "Aggiungi alla coda" e "Ascolta".
+- **YouTube più robusto**: NewPipe Extractor ora è un modulo separato. Ogni giorno una GitHub Action del repository controlla se esce una nuova versione, la compila e la pubblica; l'app la scarica da sola (verifica l'impronta SHA-256) e torna a quella inclusa se qualcosa non va. Versione in uso: Iscrizioni ⋮, in fondo.
+- **Android Auto**: nuove sezioni "Continua ad ascoltare" (episodi iniziati, con barra di avanzamento) e "Nuovi episodi" (raggruppati per Oggi/Ieri/Questa settimana). Comandi vocali: "riprendi", "la coda", "le novità", "playlist <nome>", "l'ultimo episodio di <podcast>".

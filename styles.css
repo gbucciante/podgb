@@ -424,3 +424,25 @@ body.has-remote { padding-top: 64px; }
 .merge-list button.on { background: var(--surface-2); font-weight: 600; }
 .merge-n { display: inline-grid; place-items: center; min-width: 24px; height: 24px; border-radius: 12px; border: 1.5px solid var(--muted); font-size: 12px; font-weight: 700; flex: none; }
 .merge-list button.on .merge-n { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* Capitoli e trascrizioni (v1.44) */
+.chap-box { width: 100%; display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--surface-2); text-align: left; }
+.chap-now { display: grid; gap: 2px; }
+.chap-now .lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.chap-now .t { font-weight: 600; font-size: 15px; line-height: 1.3; }
+.chap-box .chip svg, .chips .chip svg { width: 15px; height: 15px; }
+.chap-row { width: 100%; display: grid; grid-template-columns: auto auto 1fr; gap: 10px; align-items: center; padding: 10px 8px; border-radius: 10px; text-align: left; }
+.chap-row .art { width: 40px; height: 40px; }
+.chap-row:not(:has(img)) { grid-template-columns: auto 1fr; }
+.chap-row .tm, .tr-seg .tm { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chap-row .t { font-weight: 500; }
+.chap-row.on, .tr-seg.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.chap-row.on .t { font-weight: 700; }
+.tr-box { display: grid; gap: 2px; margin-top: 8px; max-height: 58vh; overflow-y: auto; overscroll-behavior: contain; }
+.tr-seg { display: grid; gap: 2px; text-align: left; padding: 8px; border-radius: 10px; font-size: 15px; line-height: 1.5; }
+.tr-p { font-size: 15px; line-height: 1.55; margin: 0 0 12px; }
+mark { background: color-mix(in srgb, var(--signal) 40%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.link-btn svg { width: 14px; height: 14px; vertical-align: -2px; }
+/* Ricerca nei propri episodi */
+.lib-filters { display: grid; gap: 8px; margin: 10px 0 4px; }
+.ep .snip { font-size: 13px; color: var(--muted); line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

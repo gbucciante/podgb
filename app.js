@@ -45,7 +45,14 @@ const ICONS = {
   moveTo: '<path d="M4 6h10M4 12h7M4 18h7"/><path d="M14 15h7M18 11.5l3.5 3.5-3.5 3.5"/>',
   pin: '<path d="M12 17v5"/><path d="M9 3h6l-1 7 4 4H6l4-4z"/>',
   video: '<rect x="2" y="5" width="15" height="14" rx="2.5"/><path d="m17 10 5-3v10l-5-3z"/>',
-  external: '<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>'
+  external: '<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
+  chapters: '<path d="M4 6h2M4 12h2M4 18h2"/><path d="M9 6h11M9 12h11M9 18h7"/>',
+  text: '<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  bellOff: '<path d="M6 8a6 6 0 0 1 9.3-5M18 8c0 7 3 9 3 9H9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/>',
+  save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
+  speed: '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
 };
 const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
@@ -53,6 +60,8 @@ const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || '
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/* Testo per le ricerche: minuscolo, senza accenti né punteggiatura */
+const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
@@ -333,6 +342,22 @@ function parseAtom(doc, feedUrl) {
 const isYt = (ep) => !!ep.yt;
 const isVideo = (ep) => isYt(ep) || /^video\//i.test(ep.type || '') || /\.(mp4|m4v|mov|webm)(\?|$)/i.test(ep.url || '');
 
+/* Capitoli e trascrizioni (Podcasting 2.0 podcast:chapters / podcast:transcript, capitoli Podlove psc:chapters) */
+const isPodNs = (el) => /podcastindex\.org|podcast-namespace/i.test(el.namespaceURI || '');
+function podExtras(it) {
+  const out = {};
+  const tr = [];
+  for (const c of it.children) {
+    if (c.localName === 'chapters' && isPodNs(c) && c.getAttribute('url')) out.chaptersUrl = c.getAttribute('url');
+    else if (c.localName === 'transcript' && isPodNs(c) && c.getAttribute('url')) tr.push({ url: c.getAttribute('url'), type: (c.getAttribute('type') || '').toLowerCase(), lang: c.getAttribute('language') || '' });
+    else if (c.localName === 'chapters' && /podlove\.org\/simple-chapters/.test(c.namespaceURI || '')) {
+      const ch = [...c.children].filter((x) => x.localName === 'chapter').map((x) => ({ t: parseDuration((x.getAttribute('start') || '').split('.')[0]), title: x.getAttribute('title') || '' })).filter((x) => x.title);
+      if (ch.length > 1) out.chap = ch;
+    }
+  }
+  if (tr.length) out.transcripts = tr;
+  return out;
+}
 function parseFeed(xml, feedUrl) {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
   if (doc.documentElement && doc.documentElement.localName === 'feed' && !doc.getElementsByTagName('parsererror').length) return parseAtom(doc, feedUrl);
@@ -366,7 +391,8 @@ function parseFeed(xml, feedUrl) {
       size: +enc.getAttribute('length') || 0,
       image: kid(it, 'image', NS_IT)?.getAttribute('href') || '',
       desc: (content ? content.textContent : '') || txt(kid(it, 'description')) || txt(kid(it, 'summary', NS_IT)),
-      link: txt(kid(it, 'link'))
+      link: txt(kid(it, 'link')),
+      ...podExtras(it)
     });
   }
   eps.sort((a, b) => b.date - a.date);
@@ -467,6 +493,69 @@ let loadedId = null;
 let sleepAt = 0;        // timestamp ms, 0 = off, -1 = fine episodio
 let sleepTimer = null;
 
+/* Notifiche dei nuovi episodi (solo nell'app): per tutti i podcast, con eccezioni per singolo podcast */
+const HAS_NOTIF = IS_APP && !!window.PodGBAndroid.notifyNew;
+function notifOn(feed) { const n = S.settings.notif || {}; const o = n.pods?.[feed]; return o === undefined ? !!n.on : !!o; }
+const anyNotif = () => { const n = S.settings.notif || {}; return !!n.on || Object.values(n.pods || {}).some(Boolean); };
+function setNotif(feed) {
+  const n = S.settings.notif = { on: false, pods: {}, ...(S.settings.notif || {}) };
+  n.pods = { ...(n.pods || {}) };
+  if (feed) { const v = !notifOn(feed); if (v === !!n.on) delete n.pods[feed]; else n.pods[feed] = v ? 1 : 0; }
+  else { n.on = !n.on; n.pods = {}; }
+  persist('settings'); syncNative();
+  window.PodGBAndroid.notifyNew(anyNotif());
+  if (anyNotif() && window.PodGBAndroid.notifPermission) window.PodGBAndroid.notifPermission();
+  const t = feed ? (notifOn(feed) ? `Ti avviso quando esce un episodio di ${subOf(feed)?.title || 'questo podcast'}` : 'Niente notifiche per questo podcast') : (n.on ? 'Ti avviso dei nuovi episodi di tutti i podcast (dalle notifiche puoi metterli in coda)' : 'Notifiche dei nuovi episodi spente');
+  toast(t, 4000);
+  renderSheet();
+}
+/* Episodi messi in coda dalla notifica mentre l'app era chiusa */
+function takePendingQueue() {
+  if (!IS_APP || !window.PodGBAndroid.takeQueued) return;
+  let items = [];
+  try { items = JSON.parse(window.PodGBAndroid.takeQueued() || '[]'); } catch (e) { items = []; }
+  let n = 0;
+  for (const it of items) {
+    if (!it || !it.id || S.queue.some((q) => q.id === it.id) || S.cur?.id === it.id) continue;
+    const ep = findEp(it.id) || { ...it, podArt: it.art, image: it.art || '' };
+    S.queue.push({ ...ep, podArt: artFor(ep) || it.art, qAt: nextQAt() });
+    if (S.prog[ep.id]?.done) S.prog[ep.id] = { ...S.prog[ep.id], done: false, pos: 0, t: Date.now() };
+    n++;
+  }
+  if (n) { persist('queue', 'prog'); render(); toast(n === 1 ? 'Aggiunto in coda dalla notifica' : `${n} episodi aggiunti in coda dalle notifiche`); }
+}
+/* Impostazioni per podcast: velocità, secondi da saltare all'inizio (sigla) e alla fine */
+const podOpt = (ep) => (ep && ep.feed && S.settings.podOpts?.[ep.feed]) || {};
+const speedFor = (ep) => podOpt(ep).speed || S.settings.speed;
+const curSpeed = () => speedFor(S.cur);
+const fmtSpeed = (v) => String(v).replace('.', ',') + '×';
+function setPodOpt(feed, k, v) {
+  const all = S.settings.podOpts = { ...(S.settings.podOpts || {}) };
+  const o = all[feed] = { ...(all[feed] || {}) };
+  if (!v) delete o[k]; else o[k] = v;
+  if (!Object.keys(o).length) delete all[feed];
+  persist('settings'); syncNative();
+  if (k === 'speed' && S.cur && S.cur.feed === feed) { audio.playbackRate = curSpeed(); audio.defaultPlaybackRate = curSpeed(); updateMini(); }
+}
+/* Da dove partire: la posizione salvata, ma dopo la sigla iniziale se il podcast ne ha una da saltare */
+function startFor(ep) {
+  const p = S.prog[ep.id];
+  let start = p && !p.done ? p.pos || 0 : 0;
+  const intro = podOpt(ep).intro || 0;
+  if (intro && start < intro && !previewing()) start = intro;
+  return start;
+}
+let outroFor = '';
+function checkOutro() {
+  if (IS_APP || !S.cur || previewing() || loadedId !== S.cur.id || outroFor === S.cur.id) return;
+  const outro = podOpt(S.cur).outro || 0;
+  if (!outro || !audio.duration || audio.paused) return;
+  if (audio.currentTime >= audio.duration - outro && audio.currentTime > (podOpt(S.cur).intro || 0) + 10) {
+    outroFor = S.cur.id;
+    audio.pause();
+    audio.dispatchEvent(new Event('ended'));
+  }
+}
 function progOf(ep) { return S.prog[ep.id] || { pos: 0, dur: ep.dur || 0, done: false }; }
 function savePos() {
   if (previewing()) return; // l'anteprima non sposta il punto di ascolto
@@ -488,17 +577,16 @@ async function srcFor(ep) {
 async function loadIntoAudio(ep) {
   savePos();
   if (IS_APP) {
-    const p = S.prog[ep.id];
     loadedId = ep.id;
-    audio.loadEp(ep, p && !p.done ? p.pos || 0 : 0, S.settings.speed);
+    audio.loadEp(ep, startFor(ep), speedFor(ep));
     return;
   }
   const src = await srcFor(ep);
   loadedId = ep.id;
   audio.src = src;
-  audio.defaultPlaybackRate = audio.playbackRate = S.settings.speed;
-  const p = S.prog[ep.id];
-  const start = p && !p.done ? p.pos || 0 : 0;
+  audio.defaultPlaybackRate = audio.playbackRate = speedFor(ep);
+  const start = startFor(ep);
+  if (outroFor === ep.id) outroFor = '';
   await new Promise((res) => {
     const ok = () => { cleanup(); res(); };
     const cleanup = () => { audio.removeEventListener('loadedmetadata', ok); audio.removeEventListener('error', ok); };
@@ -507,7 +595,7 @@ async function loadIntoAudio(ep) {
   });
   if (previewing()) { audio.currentTime = Math.min(previewFrom(), Math.max(0, (audio.duration || 1e9) - 5)); audio.volume = 0; prevFrom = -1; }
   else if (start > 3 && (!audio.duration || start < audio.duration - 3)) audio.currentTime = start;
-  audio.playbackRate = S.settings.speed;
+  audio.playbackRate = speedFor(ep);
 }
 async function playEp(ep) {
   if (pv.full && pv.full !== ep.id) pv.full = '';
@@ -583,8 +671,19 @@ function eqHtml() {
     <p class="hint">Valgono per tutto quello che PodGB riproduce, anche in Android Auto. Volume costante abbassa i brani forti e alza quelli deboli.</p>`;
 }
 function setSpeed(v) {
-  S.settings.speed = v; audio.playbackRate = v; audio.defaultPlaybackRate = v;
-  persist('settings'); renderSheet(); updateMini();
+  if (S.cur && podOpt(S.cur).speed) setPodOpt(S.cur.feed, 'speed', v);
+  else { S.settings.speed = v; persist('settings'); syncNative(); }
+  audio.playbackRate = curSpeed(); audio.defaultPlaybackRate = curSpeed();
+  renderSheet(); updateMini();
+}
+/* "Solo per questo podcast": la velocità attuale diventa quella del podcast, oppure torna quella generale */
+function togglePodSpeed() {
+  if (!S.cur?.feed) return;
+  const has = !!podOpt(S.cur).speed;
+  setPodOpt(S.cur.feed, 'speed', has ? 0 : curSpeed());
+  audio.playbackRate = curSpeed(); audio.defaultPlaybackRate = curSpeed();
+  toast(has ? `Velocità generale: ${fmtSpeed(curSpeed())}` : `${S.cur.podTitle}: sempre a ${fmtSpeed(curSpeed())}`);
+  renderSheet(); updateMini();
 }
 let sleepSetAt = 0;
 function setSleep(mins) {
@@ -696,6 +795,7 @@ audio.addEventListener('timeupdate', () => {
   const now = Date.now();
   if (now - lastSave > 5000) { lastSave = now; savePos(); }
   if (now - lastUi > 400) { lastUi = now; updateProgressUi(); }
+  checkOutro();
 });
 ['play', 'pause'].forEach((ev) => audio.addEventListener(ev, () => { statTick(); if (ev === 'pause' && statDirtyAt) { statDirtyAt = 0; persist('stats'); } savePos(); updateMini(); updatePlayIcons();
   if (!IS_APP && 'mediaSession' in navigator) navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing'; }));
@@ -718,6 +818,185 @@ function setMediaSession() {
     ms.setActionHandler('nexttrack', S.queue.length ? () => playNext() : () => skip(S.settings.fwd));
     ms.setActionHandler('seekto', (d) => { audio.currentTime = d.seekTime; });
   } catch (e) { /* supporto parziale */ }
+}
+
+/* ---------- Capitoli e trascrizioni ---------- */
+/* I dati arrivano dal feed; per gli episodi della coda o della sincronizzazione li ripesco dalla lista del podcast */
+function epExtras(ep) {
+  if (!ep) return {};
+  if (ep.chaptersUrl || ep.chap || ep.transcripts) return ep;
+  const full = (S.eps[ep.feed] || []).find((e) => e.id === ep.id) || Object.values(preview).flatMap((p) => p.eps || []).find((e) => e.id === ep.id);
+  return full || ep;
+}
+/* Capitoli scritti nelle note: righe come "12:34 Titolo" o "(1:02:03) Titolo" (servono almeno 3 orari crescenti) */
+function chaptersFromText(html) {
+  const lines = String(html || '').replace(/<br\s*\/?>|<\/p>|<\/li>|<\/div>|<\/h\d>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').split(/\n/);
+  const out = [];
+  for (const l of lines) {
+    const m = l.match(/^\s*[-•*▶►]?\s*[([]?((?:\d{1,2}:)?\d{1,2}:\d{2})[)\]]?\s*[-–—:|.]?\s*(.{2,140}?)\s*$/);
+    if (!m) continue;
+    const t = parseDuration(m[1]);
+    if (out.length && t <= out[out.length - 1].t) continue;
+    out.push({ t, title: m[2].replace(/\s+/g, ' ').trim() });
+  }
+  return out.length >= 3 && out[0].t <= 120 ? out : [];
+}
+const chapCache = {}; // id -> [{t,title,img,url}] oppure promessa
+async function chaptersFor(ep) {
+  if (!ep) return [];
+  const x = epExtras(ep);
+  if (chapCache[ep.id] && !chapCache[ep.id].then) return chapCache[ep.id];
+  if (chapCache[ep.id]) return chapCache[ep.id];
+  const job = (async () => {
+    let list = [];
+    if (x.chaptersUrl) {
+      try {
+        const d = await fetchJSON(x.chaptersUrl);
+        list = (d.chapters || []).filter((c) => c && c.toc !== false && typeof c.startTime === 'number').map((c) => ({ t: c.startTime, title: String(c.title || '').trim() || 'Capitolo', img: /^https?:/.test(c.img || '') ? c.img : '', url: /^https?:/.test(c.url || '') ? c.url : '' }));
+      } catch (e) { list = []; }
+    }
+    if (!list.length && x.chap) list = x.chap;
+    if (!list.length) list = chaptersFromText(x.desc || ep.desc);
+    list.sort((a, b) => a.t - b.t);
+    chapCache[ep.id] = list;
+    return list;
+  })();
+  chapCache[ep.id] = job;
+  return job;
+}
+const chapIndex = (list, pos) => { let k = -1; for (let i = 0; i < list.length; i++) if (list[i].t <= pos + 0.5) k = i; return k; };
+const curPos = () => (S.cur && loadedId === S.cur.id ? audio.currentTime : progOf(S.cur || {}).pos || 0);
+/* Salta a un punto: se l'episodio non è quello in ascolto lo fa partire da lì */
+async function playAt(ep, t) {
+  if (!ep) return;
+  if (S.cur && S.cur.id === ep.id) {
+    if (loadedId !== ep.id) await loadIntoAudio(S.cur);
+    audio.currentTime = Math.max(0, t); savePos(); updateProgressUi();
+    if (audio.paused) { try { await audio.play(); } catch (e) { /* ignora */ } }
+    return;
+  }
+  S.prog[ep.id] = { ...(S.prog[ep.id] || {}), pos: Math.max(0, t), done: false, t: Date.now() };
+  persist('prog');
+  await playEp(ep);
+}
+function chapterJump(dir) {
+  const list = chapCache[S.cur?.id];
+  if (!Array.isArray(list) || !list.length) return;
+  const pos = curPos(), k = chapIndex(list, pos);
+  let to = dir > 0 ? k + 1 : (k >= 0 && pos - list[k].t > 4 ? k : k - 1);
+  if (to < 0) to = 0;
+  if (to >= list.length) { toast('È l\'ultimo capitolo'); return; }
+  playAt(S.cur, list[to].t);
+}
+/* Riquadro nel player: capitolo in corso, precedente/successivo, elenco e trascrizione */
+function paintChapterBox() {
+  const box = $('#chapBox');
+  if (!box || !S.cur) return;
+  const ep = S.cur, x = epExtras(ep), list = chapCache[ep.id];
+  const hasTr = !!(x.transcripts && x.transcripts.length);
+  if (!Array.isArray(list)) { chaptersFor(ep).then(() => { if (sheet?.type === 'player') paintChapterBox(); }); }
+  const ch = Array.isArray(list) ? list : [];
+  if (!ch.length && !hasTr) { box.innerHTML = ''; box.hidden = true; return; }
+  box.hidden = false;
+  const k = chapIndex(ch, curPos());
+  box.dataset.k = k;
+  box.innerHTML = `${ch.length ? `<div class="chap-now"><span class="lbl">Capitolo ${k + 1 > 0 ? k + 1 : 1} di ${ch.length}</span><span class="t" id="chapTitle">${esc(ch[Math.max(0, k)].title)}</span></div>
+    <div class="chips"><button class="chip" data-action="chap-prev">${icon('prevT')}Capitolo</button><button class="chip" data-action="chap-next">Capitolo${icon('nextT')}</button><button class="chip" data-action="chap-list">${icon('chapters')}Tutti i capitoli · ${ch.length}</button>${hasTr ? `<button class="chip" data-action="tr-open">${icon('text')}Trascrizione</button>` : ''}</div>`
+    : `<div class="chips"><button class="chip" data-action="tr-open">${icon('text')}Trascrizione</button></div>`}`;
+}
+function tickChapters() {
+  const box = $('#chapBox');
+  if (box && S.cur) { const list = chapCache[S.cur.id]; if (Array.isArray(list) && list.length && String(chapIndex(list, curPos())) !== box.dataset.k) paintChapterBox(); }
+  if (sheet?.type === 'chapters' && sheet.ep?.id === S.cur?.id) markCurrent('.chap-row', chapCache[S.cur.id] || [], (c) => c.t);
+  if (sheet?.type === 'transcript' && sheet.ep?.id === S.cur?.id && sheet.tr?.segs) markCurrent('.tr-seg', sheet.tr.segs, (c) => c.t, !!sheet.follow);
+}
+function markCurrent(sel, list, tOf, scroll) {
+  const k = chapIndex(list.map((c) => ({ t: tOf(c) })), curPos());
+  const rows = document.querySelectorAll(sel);
+  rows.forEach((r) => r.classList.toggle('on', +r.dataset.i === k));
+  if (scroll && k >= 0) { const r = document.querySelector(`${sel}[data-i="${k}"]`); if (r && r.dataset.seen !== '1') { rows.forEach((x) => { x.dataset.seen = ''; }); r.dataset.seen = '1'; r.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }
+}
+function chaptersHtml(ep) {
+  const list = chapCache[ep.id];
+  const head = `<div class="grabber"></div>${S.cur?.id === ep.id ? `<button class="link-btn" data-action="open-player">${icon('back')}Torna al player</button>` : ''}<h3>Capitoli</h3><div class="sub">${esc(ep.title)}</div>`;
+  if (!Array.isArray(list)) { chaptersFor(ep).then(() => { if (sheet?.type === 'chapters') renderSheet(); }); return head + '<div class="spinner"></div>'; }
+  if (!list.length) return head + '<p class="hint">Questo episodio non ha capitoli.</p>';
+  const k = S.cur?.id === ep.id ? chapIndex(list, curPos()) : -1;
+  return head + `<ul class="list chap-list">${list.map((c, i) => `<li><button class="chap-row ${i === k ? 'on' : ''}" data-i="${i}" data-action="chap-go" data-t="${c.t}">${c.img ? `<img class="art s48" src="${esc(c.img)}" alt="" loading="lazy">` : ''}<span class="tm">${fmtTime(c.t)}</span><span class="t">${esc(c.title)}</span></button></li>`).join('')}</ul>
+    <p class="hint">Tocca un capitolo per ascoltarlo da lì.</p>`;
+}
+/* Trascrizioni: WebVTT, SRT, JSON Podcasting 2.0, HTML o testo */
+const TR_PREF = ['text/vtt', 'application/x-subrip', 'application/srt', 'text/srt', 'application/json', 'text/html', 'text/plain'];
+function pickTranscript(list) {
+  const rank = (t) => { const i = TR_PREF.findIndex((p) => (t.type || '').includes(p.split('/')[1])); return i < 0 ? 99 : i; };
+  const it = (t) => (/^it/i.test(t.lang) ? 0 : t.lang ? 1 : 0);
+  return [...list].sort((a, b) => it(a) - it(b) || rank(a) - rank(b))[0];
+}
+const tsSec = (s) => { const p = s.trim().replace(',', '.').split(':').map(Number); return p.reduce((a, n) => a * 60 + n, 0); };
+function parseCues(txt) {
+  const out = [];
+  const blocks = txt.replace(/\r/g, '').split(/\n\s*\n/);
+  for (const b of blocks) {
+    const lines = b.split('\n');
+    const i = lines.findIndex((l) => l.includes('-->'));
+    if (i < 0) continue;
+    const t = tsSec(lines[i].split('-->')[0]);
+    let body = lines.slice(i + 1).join(' ');
+    let who = '';
+    const v = body.match(/<v(?:\.[^ >]*)?\s+([^>]+)>/);
+    if (v) who = v[1].trim();
+    body = body.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+    if (!who) { const m = body.match(/^([A-ZÀ-Ü][\p{L} .'-]{1,30}):\s+(.*)$/u); if (m) { who = m[1]; body = m[2]; } }
+    if (body) out.push({ t, who, text: body });
+  }
+  return out;
+}
+/* Unisce i pezzi corti (spesso una parola per riga) in frasi leggibili */
+function mergeSegs(segs) {
+  const out = [];
+  for (const s of segs) {
+    const last = out[out.length - 1];
+    if (last && last.who === s.who && (last.text.length < 160 && !/[.?!…]["»”]?$/.test(last.text) || s.t - last.t < 2) && s.t - last.t < 25) last.text += ' ' + s.text;
+    else out.push({ ...s });
+  }
+  return out;
+}
+async function loadTranscript(ep) {
+  const x = epExtras(ep);
+  const tr = pickTranscript(x.transcripts || []);
+  if (!tr) throw new Error('Questo episodio non ha la trascrizione.');
+  const raw = await fetchText(tr.url);
+  let segs = [], plain = '';
+  const head = raw.trimStart().slice(0, 30);
+  if (/json/.test(tr.type) || head.startsWith('{')) {
+    const d = JSON.parse(raw);
+    segs = (d.segments || []).filter((s) => s && s.body).map((s) => ({ t: +s.startTime || 0, who: String(s.speaker || ''), text: String(s.body).trim() }));
+  } else if (/vtt|srt|subrip/.test(tr.type) || /^WEBVTT/.test(head) || /-->/.test(raw.slice(0, 400))) segs = parseCues(raw);
+  else plain = /html/.test(tr.type) || /<[a-z]/i.test(head) ? plainText(raw.replace(/<\/p>|<br\s*\/?>/gi, '\n§\n')) : raw;
+  if (segs.length) return { segs: mergeSegs(segs) };
+  const paras = String(plain).split(/\s*§\s*|\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  return { paras };
+}
+function transcriptHtml() {
+  const sh = sheet, ep = sh.ep;
+  const head = `<div class="grabber"></div>${S.cur?.id === ep.id ? `<button class="link-btn" data-action="open-player">${icon('back')}Torna al player</button>` : ''}<h3>Trascrizione</h3><div class="sub">${esc(ep.title)}</div>`;
+  if (!sh.tr && !sh.err) {
+    loadTranscript(ep).then((r) => { if (sheet === sh) { sh.tr = r; renderSheet(); } }).catch((e) => { if (sheet === sh) { sh.err = e.message || 'Trascrizione non disponibile'; renderSheet(); } });
+    return head + '<div class="spinner"></div>';
+  }
+  if (sh.err) return head + `<p class="err">${esc(sh.err)}</p>`;
+  const q = norm(sh.q || '');
+  const hl = (t) => { if (!q) return esc(t); const words = q.split(' ').filter(Boolean); let h = esc(t); for (const w of words) h = h.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>'); return h; };
+  const hit = (t) => !q || norm(t).includes(q);
+  let body;
+  if (sh.tr.segs) {
+    const k = S.cur?.id === ep.id ? chapIndex(sh.tr.segs, curPos()) : -1;
+    const rows = sh.tr.segs.map((s, i) => (hit(s.text) || hit(s.who) ? `<button class="tr-seg ${i === k ? 'on' : ''}" data-i="${i}" data-action="tr-go" data-t="${s.t}"><span class="tm">${fmtTime(s.t)}${s.who ? ' · ' + esc(s.who) : ''}</span><span class="tx">${hl(s.text)}</span></button>` : '')).join('');
+    body = rows || '<p class="hint">Nessuna frase con queste parole.</p>';
+  } else body = sh.tr.paras.filter(hit).map((p) => `<p class="tr-p">${hl(p)}</p>`).join('') || '<p class="hint">Nessun paragrafo con queste parole.</p>';
+  return head + `<form class="searchbox" id="trForm"><input id="trQ" type="search" placeholder="Cerca nella trascrizione" value="${esc(sh.q || '')}" autocomplete="off" aria-label="Cerca nella trascrizione"></form>
+    ${sh.tr.segs && S.cur?.id === ep.id ? `<div class="chips"><button class="chip ${sh.follow ? 'on' : ''}" data-action="tr-follow">${icon(sh.follow ? 'check' : 'play')}Segui l'audio</button></div>` : ''}
+    <div class="tr-box">${body}</div>${sh.tr.segs ? '<p class="hint">Tocca una frase per ascoltarla da lì.</p>' : ''}`;
 }
 
 /* ---------- Download per l'ascolto offline ---------- */
@@ -1027,7 +1306,7 @@ function render() {
 }
 
 /* Riga episodio */
-function epRow(ep, { showPod = false } = {}) {
+function epRow(ep, { showPod = false, snip = '' } = {}) {
   epIndex.set(ep.id, ep);
   const p = progOf(ep);
   const isCur = S.cur && S.cur.id === ep.id;
@@ -1044,7 +1323,7 @@ function epRow(ep, { showPod = false } = {}) {
       ${showPod ? `<span class="pod">${esc(ep.podTitle)}</span>` : ''}
       <span class="t">${esc(ep.title)}</span>
       <span class="info"><span>${fmtDate(ep.date)}</span>${left ? `<span>${left}</span>` : ''}${p.done ? '<span>Ascoltato</span>' : ''}${vid}${dl}${inQ}</span>
-      ${pct ? `<span class="bar"><span style="width:${pct}%"></span></span>` : ''}
+      ${snip}${pct ? `<span class="bar"><span style="width:${pct}%"></span></span>` : ''}
     </button>
     <button class="ep-play ${playing ? 'playing' : ''}" data-action="${isYt(ep) && !YT_NATIVE ? 'watch' : 'play'}" data-id="${esc(ep.id)}" aria-label="${playing ? 'Pausa' : 'Riproduci'} ${esc(ep.title)}">${icon(playing ? 'pause' : 'play')}</button>
   </li>`;
@@ -1087,7 +1366,10 @@ function renderSearch() {
   setTop('Cerca');
   const s = searchState;
   const ytMode = YT_NATIVE && s.src === 'yt';
-  let html = `${YT_NATIVE ? `<div class="chips src-chips"><button class="chip ${ytMode ? '' : 'on'}" data-action="search-src" data-src="pod">${icon('headphones')}Podcast</button><button class="chip ${ytMode ? 'on' : ''}" data-action="search-src" data-src="yt">${icon('video')}YouTube</button></div>` : ''}<form class="searchbox" id="searchForm" role="search"><input id="q" type="search" placeholder="${ytMode ? 'Canale o video YouTube' : 'Nome del podcast o argomento'}" value="${esc(s.q)}" autocomplete="off" enterkeyhint="search" aria-label="Cerca podcast"><button class="btn" type="submit" aria-label="Cerca">${icon('search')}</button></form>
+  const libMode = s.src === 'lib';
+  const srcChips = `<div class="chips src-chips"><button class="chip ${!ytMode && !libMode ? 'on' : ''}" data-action="search-src" data-src="pod">${icon('headphones')}Podcast</button>${YT_NATIVE ? `<button class="chip ${ytMode ? 'on' : ''}" data-action="search-src" data-src="yt">${icon('video')}YouTube</button>` : ''}<button class="chip ${libMode ? 'on' : ''}" data-action="search-src" data-src="lib">${icon('search')}Nei miei episodi</button></div>`;
+  if (libMode) { view.innerHTML = srcChips + libSearchHtml(); return; }
+  let html = `${srcChips}<form class="searchbox" id="searchForm" role="search"><input id="q" type="search" placeholder="${ytMode ? 'Canale o video YouTube' : 'Nome del podcast o argomento'}" value="${esc(s.q)}" autocomplete="off" enterkeyhint="search" aria-label="Cerca podcast"><button class="btn" type="submit" aria-label="Cerca">${icon('search')}</button></form>
   <p class="hint">Oppure <button class="link-btn" data-action="add-rss">aggiungi un feed RSS o un canale YouTube</button> incollando il link.</p>`;
   if (s.loading) html += '<div class="spinner" aria-label="Ricerca in corso"></div>';
   else if (s.error) html += `<p class="err">${esc(s.error)}</p>`;
@@ -1100,6 +1382,86 @@ function renderSearch() {
   } else html += '<div class="spinner" aria-label="Caricamento"></div>';
   view.innerHTML = html;
   if (!ytMode && !s.top && !s.results && !s.loading) loadTop();
+}
+/* ---------- Ricerca nei propri episodi: titoli e note di iscrizioni, coda, playlist e scaricati ---------- */
+const libText = new WeakMap();
+function textOf(e) {
+  let t = libText.get(e);
+  if (t === undefined) { t = { title: norm(e.title), pod: norm(e.podTitle), desc: norm(String(e.desc || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ')) }; libText.set(e, t); }
+  return t;
+}
+function libPool() {
+  const seen = new Set(), out = [];
+  const add = (e) => { if (e && e.id && !seen.has(e.id)) { seen.add(e.id); out.push(e); } };
+  for (const list of Object.values(S.eps)) list.forEach(add);
+  if (S.cur) add(S.cur);
+  S.queue.forEach(add);
+  S.playlists.forEach((pl) => pl.items.forEach(add));
+  Object.values(S.dl).forEach((d) => add(d.ep));
+  return out;
+}
+const LIB_DUR = { s: [0, 20 * 60, 'Fino a 20 min'], m: [20 * 60, 60 * 60, '20–60 min'], l: [60 * 60, 1e9, 'Più di 1 ora'] };
+const LIB_STATE = { all: 'Tutti', new: 'Non ascoltati', prog: 'Iniziati', done: 'Ascoltati' };
+function libSearch(q, f) {
+  const words = norm(q).split(' ').filter(Boolean);
+  const res = [];
+  for (const e of libPool()) {
+    const p = progOf(e);
+    if (f.state === 'new' && (p.done || p.pos > 10)) continue;
+    if (f.state === 'prog' && !(p.pos > 10 && !p.done)) continue;
+    if (f.state === 'done' && !p.done) continue;
+    if (f.dl && !S.dl[e.id]) continue;
+    if (f.video && !isVideo(e)) continue;
+    if (f.dur) { const d = p.dur || e.dur || 0, r = LIB_DUR[f.dur]; if (!d || d < r[0] || d >= r[1]) continue; }
+    if (f.pod && e.feed !== f.pod) continue;
+    let score = 0;
+    if (words.length) {
+      const t = textOf(e);
+      let ok = true;
+      for (const w of words) {
+        const s = (t.title.includes(w) ? 6 : 0) + (t.pod.includes(w) ? 3 : 0) + (t.desc.includes(w) ? 1 : 0);
+        if (!s) { ok = false; break; }
+        score += s;
+      }
+      if (!ok) continue;
+      if (t.title.includes(words.join(' '))) score += 5;
+    }
+    res.push({ e, score });
+  }
+  res.sort((a, b) => b.score - a.score || (b.e.date || 0) - (a.e.date || 0));
+  return res.map((r) => r.e);
+}
+function snippet(e, q) {
+  const words = norm(q).split(' ').filter((w) => w.length > 2);
+  if (!words.length) return '';
+  const raw = String(e.desc || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const low = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let at = -1;
+  for (const w of words) { at = low.indexOf(w); if (at >= 0) break; }
+  if (at < 0 || textOf(e).title.includes(words[0])) return '';
+  const from = Math.max(0, at - 50), piece = (from ? '…' : '') + raw.slice(from, at + 110) + '…';
+  let h = esc(piece);
+  for (const w of words) h = h.replace(new RegExp('(' + w + ')', 'gi'), '<mark>$1</mark>');
+  return `<span class="snip">${h}</span>`;
+}
+function libSearchHtml() {
+  const s = searchState, f = s.f || (s.f = { state: 'all' });
+  setTop('Cerca');
+  const chip = (on, act, val, label) => `<button class="chip ${on ? 'on' : ''}" data-action="${act}" data-v="${val}">${label}</button>`;
+  let html = `<form class="searchbox" id="libForm" role="search"><input id="libQ" type="search" placeholder="Parole nei titoli e nelle note" value="${esc(s.lq || '')}" autocomplete="off" enterkeyhint="search" aria-label="Cerca nei miei episodi"></form>
+    <div class="lib-filters">
+      <div class="chips">${Object.entries(LIB_STATE).map(([k, l]) => chip(f.state === k, 'lib-state', k, l)).join('')}</div>
+      <div class="chips">${chip(!!f.dl, 'lib-dl', 1, icon('downloaded') + 'Scaricati')}${chip(!!f.video, 'lib-video', 1, icon('video') + 'Video')}${Object.entries(LIB_DUR).map(([k, r]) => chip(f.dur === k, 'lib-dur', k, icon('clock') + r[2])).join('')}</div>
+      ${S.subs.length > 1 ? `<select id="libPod" class="split-at" aria-label="Solo un podcast"><option value="">Tutti i podcast</option>${S.subs.map((x) => `<option value="${esc(x.feedUrl)}" ${f.pod === x.feedUrl ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select>` : ''}
+    </div>`;
+  const active = (s.lq || '').trim() || f.state !== 'all' || f.dl || f.video || f.dur || f.pod;
+  if (!active) return html + `<p class="hint">Cerca una parola nei titoli e nelle note di tutti i tuoi episodi (iscrizioni, coda, playlist, scaricati), oppure usa i filtri: per esempio "Non ascoltati" + "Fino a 20 min" per qualcosa di breve.</p>`;
+  const res = libSearch(s.lq || '', f);
+  const lim = s.lim || 60;
+  html += `<div class="section-label">${res.length} ${res.length === 1 ? 'episodio' : 'episodi'}</div>`;
+  html += res.length ? `<ul class="list">${res.slice(0, lim).map((e) => epRow(e, { showPod: true, snip: snippet(e, s.lq || '') })).join('')}</ul>` : '<p class="hint">Nessun episodio trovato. Prova con meno parole o togli qualche filtro.</p>';
+  if (res.length > lim) html += `<div style="text-align:center;margin:16px 0"><button class="btn ghost" data-action="lib-more">Mostra altri</button></div>`;
+  return html;
 }
 function podRow(r, rank) {
   const sub = subOf(r.feedUrl);
@@ -1576,7 +1938,7 @@ function closeSheet() {
 function renderSheet() {
   if (!sheet) return;
   const el = $('#sheet');
-  if (sheet.type === 'player') { el.innerHTML = playerHtml(); updateProgressUi(); return; }
+  if (sheet.type === 'player') { el.innerHTML = playerHtml(); updateProgressUi(); paintChapterBox(); return; }
   if (sheet.type === 'ep') {
     const ep = sheet.ep;
     const p = progOf(ep);
@@ -1589,6 +1951,7 @@ function renderSheet() {
         <button data-action="q-add" data-close="1" ${inQ ? 'disabled' : ''}>${icon(YT_NATIVE ? 'headphones' : 'queueAdd')}${inQ ? 'Già in coda' : YT_NATIVE ? 'Aggiungi in coda (solo audio)' : 'Aggiungi in coda'}</button>
         ${YT_NATIVE && !inQ ? `<button data-action="q-add-video" data-close="1">${icon('video')}Aggiungi in coda (da guardare)</button>` : ''}
         <button data-action="pl-pick">${icon('plus')}Aggiungi a playlist</button>
+        ${YT_NATIVE ? `<button data-action="chap-list">${icon('chapters')}Capitoli</button>` : ''}
         <button data-action="toggle-done" data-close="1">${icon('check')}${p.done ? 'Segna come da vedere' : 'Segna come visto'}</button>
       ${!ep.feed ? '' : `<button data-action="open-pod" data-feed="${esc(ep.feed)}" data-title="${esc(ep.podTitle)}" data-author="YouTube" data-close="1">${icon('grid')}Vai al canale</button>`}</div>
       ${ep.desc ? `<div class="notes">${cleanHTML(ep.desc)}</div>` : ''}`;
@@ -1600,6 +1963,8 @@ function renderSheet() {
         <button data-action="q-next" data-close="1">${icon('next')}Riproduci dopo questo</button>
         <button data-action="q-add" data-close="1" ${inQ ? 'disabled' : ''}>${icon('queueAdd')}${inQ ? 'Già in coda' : 'Aggiungi in coda'}</button>
         <button data-action="pl-pick">${icon('plus')}Aggiungi a playlist</button>
+        <button data-action="chap-list">${icon('chapters')}Capitoli</button>
+        ${epExtras(ep).transcripts?.length ? `<button data-action="tr-open">${icon('text')}Trascrizione</button>` : ''}
         ${S.dl[ep.id] && !S.settings.keepDl ? `<button data-action="dl-keep" data-close="1">${icon('check')}${S.dl[ep.id].keep ? 'Non tenere più dopo l\'ascolto' : 'Tieni il download anche dopo l\'ascolto'}</button>` : ''}
         ${S.dl[ep.id] ? `<button data-action="dl-del" data-close="1" class="danger">${icon('trash')}Elimina download (${fmtBytes(S.dl[ep.id].size)})</button>` : ep.id in dlActive ? `<button disabled>${icon('download')}Download in corso</button>` : `<button data-action="dl" data-close="1">${icon('download')}Scarica per l'ascolto offline${ep.size ? ` (${fmtBytes(ep.size)})` : ''}</button>`}
         <button data-action="toggle-done" data-close="1">${icon('check')}${p.done ? 'Segna come da ascoltare' : 'Segna come ascoltato'}</button>
@@ -1621,7 +1986,7 @@ function renderSheet() {
       ${isYt(ep) ? '<p class="hint">Il video si ferma se chiudi questa schermata o spegni lo schermo.</p>' : ''}`;
     const v = $('#vplayer');
     if (v) {
-      v.addEventListener('loadedmetadata', () => { if (start > 3 && start < v.duration - 3) v.currentTime = start; v.playbackRate = S.settings.speed; }, { once: true });
+      v.addEventListener('loadedmetadata', () => { if (start > 3 && start < v.duration - 3) v.currentTime = start; v.playbackRate = speedFor(ep); }, { once: true });
       const save = () => { if (!v.duration) return; const q = S.prog[ep.id] || (S.prog[ep.id] = {}); q.pos = v.currentTime; q.dur = v.duration; q.t = Date.now(); if (v.duration - v.currentTime < 30 && v.currentTime > 60) q.done = true; persist('prog'); };
       v.addEventListener('pause', save); v.addEventListener('timeupdate', () => { if (Date.now() - (v._s || 0) > 5000) { v._s = Date.now(); save(); } });
       v.addEventListener('ended', () => videoEnded(ep));
@@ -1692,6 +2057,8 @@ function renderSheet() {
       <button data-action="add-rss">${icon('rss')}Aggiungi feed RSS o canale YouTube</button>
       <button data-action="keep-all">${icon(S.settings.keepDl ? 'check' : 'trash')}${S.settings.keepDl ? 'Tengo i download dopo l\'ascolto (tocca per cambiare)' : 'Elimino i download dopo l\'ascolto (tocca per cambiare)'}</button>
       <button data-action="stats-sheet">${icon('chart')}Statistiche di ascolto</button>
+      ${HAS_NOTIF ? `<button data-action="notif-all">${icon(S.settings.notif?.on ? 'bell' : 'bellOff')}${S.settings.notif?.on ? 'Notifiche nuovi episodi: attive per tutti · tocca per spegnere' : 'Notifiche nuovi episodi (con "Aggiungi alla coda")'}</button>` : ''}
+      <button data-action="backup-sheet">${icon('save')}Backup: salva o ripristina tutto</button>
       ${IS_APP && window.PodGBAndroid.checkUpdate ? `<button data-action="upd-check" data-close="1">${icon('download')}Controlla aggiornamenti · v${esc(window.PodGBAndroid.version())}</button>` : ''}
       <button data-action="sync-sheet">${icon('refresh')}Sincronizzazione${S.sync.token ? ' · attiva' : ''}</button>
       ${IS_APP && window.PodGBAndroid.btDevices ? `<button data-action="remote-sheet">${icon('headphones')}Telecomando del passeggero${S.settings.remoteHost ? ' · attivo' : remoteOn() ? ' · collegato' : ''}</button>` : ''}
@@ -1701,7 +2068,7 @@ function renderSheet() {
       <button data-action="export-opml" data-close="1" ${S.subs.length ? '' : 'disabled'}>${icon('file')}Esporta in OPML</button>
       <button data-action="refresh" data-close="1">${icon('refresh')}Aggiorna tutti i feed</button>
       ${deferredInstall ? `<button data-action="install" data-close="1">${icon('install')}Installa l'app</button>` : ''}
-    </div><p class="hint">PodGB ${IS_APP ? esc(window.PodGBAndroid.version ? window.PodGBAndroid.version() : '') : 'web'}</p>`;
+    </div><p class="hint">PodGB ${IS_APP ? esc(window.PodGBAndroid.version ? window.PodGBAndroid.version() : '') : 'web'}${IS_APP && window.PodGBAndroid.ytEngine ? ' · NewPipe Extractor ' + esc(window.PodGBAndroid.ytEngine()) : ''}</p>`;
     return;
   }
   if (sheet.type === 'remote') {
@@ -1749,6 +2116,26 @@ function renderSheet() {
     return;
   }
   if (sheet.type === 'eq') { el.innerHTML = eqHtml(); return; }
+  if (sheet.type === 'backup') { el.innerHTML = backupHtml(); return; }
+  if (sheet.type === 'restore') { el.innerHTML = restoreHtml(); return; }
+  if (sheet.type === 'pod-opts') {
+    const feed = sheet.feed, o = S.settings.podOpts?.[feed] || {}, sub = subOf(feed);
+    const secs = (n) => (n >= 60 ? (n % 60 ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` : `${n / 60} min`) : `${n} s`);
+    const row = (k, label, vals, hint) => `<div class="opt-row"><span class="lbl">${label}</span><div class="chips">${vals.map((n) => `<button class="chip ${(o[k] || 0) === n ? 'on' : ''}" data-action="pod-opt" data-k="${k}" data-v="${n}">${n ? secs(n) : 'No'}</button>`).join('')}</div>${hint ? `<p class="hint">${hint}</p>` : ''}</div>`;
+    el.innerHTML = `<div class="grabber"></div>${S.cur?.feed === feed ? `<button class="link-btn" data-action="open-player">${icon('back')}Torna al player</button>` : ''}<h3>${esc(sub?.title || S.cur?.podTitle || 'Podcast')}</h3><div class="sub">Valgono solo per questo podcast, anche in Android Auto.</div>
+      <div class="opt-row" style="margin-top:12px"><span class="lbl">Velocità</span><div class="chips"><button class="chip ${o.speed ? '' : 'on'}" data-action="pod-opt" data-k="speed" data-v="0">Come gli altri (${fmtSpeed(S.settings.speed)})</button>${SPEEDS.map((v) => `<button class="chip ${o.speed === v ? 'on' : ''}" data-action="pod-opt" data-k="speed" data-v="${v}">${fmtSpeed(v)}</button>`).join('')}</div></div>
+      ${row('intro', 'Salta all\'inizio (sigla, pubblicità)', [0, 10, 15, 20, 30, 45, 60, 90, 120], 'Gli episodi partono da qui. Se riprendi un episodio già iniziato riparte dal punto in cui eri.')}
+      ${row('outro', 'Salta la fine (saluti, anteprime)', [0, 10, 15, 20, 30, 45, 60, 90, 120, 180], 'Quando mancano questi secondi l\'episodio è finito e parte il prossimo in coda.')}`;
+    return;
+  }
+  if (sheet.type === 'chapters') { el.innerHTML = chaptersHtml(sheet.ep); return; }
+  if (sheet.type === 'transcript') {
+    const st = el.querySelector('.tr-box')?.scrollTop, focus = document.activeElement?.id === 'trQ', caret = focus ? document.activeElement.selectionStart : 0;
+    el.innerHTML = transcriptHtml();
+    if (st) { const b = el.querySelector('.tr-box'); if (b) b.scrollTop = st; }
+    if (focus) { const i = $('#trQ'); if (i) { i.focus(); try { i.setSelectionRange(caret, caret); } catch (e) { /* ignora */ } } }
+    return;
+  }
   if (sheet.type === 'pl-split') { const pl = plOf(sheet.pl); if (!pl) { closeSheet(); return; } el.innerHTML = plSplitHtml(pl); return; }
   if (sheet.type === 'pl-merge') { el.innerHTML = plMergeHtml(); return; }
   if (sheet.type === 'pl-new') {
@@ -1774,6 +2161,8 @@ function renderSheet() {
   if (sheet.type === 'pod-menu') {
     el.innerHTML = `<div class="grabber"></div><h3>${esc(subOf(sheet.feed)?.title || '')}</h3><div class="menu">
       <button data-action="refresh-one" data-feed="${esc(sheet.feed)}" data-close="1">${icon('refresh')}Aggiorna episodi</button>
+      <button data-action="pod-opts" data-feed="${esc(sheet.feed)}">${icon('speed')}Velocità e salta sigla/finale${Object.keys(S.settings.podOpts?.[sheet.feed] || {}).length ? ' · personalizzati' : ''}</button>
+      ${HAS_NOTIF ? `<button data-action="pod-notif" data-feed="${esc(sheet.feed)}">${icon(notifOn(sheet.feed) ? 'bell' : 'bellOff')}${notifOn(sheet.feed) ? 'Notifiche nuovi episodi: attive · tocca per spegnere' : 'Notifiche nuovi episodi: spente · tocca per attivare'}</button>` : ''}
       ${(S.eps[sheet.feed] || []).some(isYt) ? '' : `<button data-action="auto-dl" data-feed="${esc(sheet.feed)}" data-close="1">${icon(autoOn(sheet.feed) ? 'check' : 'download')}${autoOn(sheet.feed) ? 'Scarico da solo i nuovi episodi (Wi-Fi) · tocca per spegnere' : 'Scarica da solo i nuovi episodi (solo Wi-Fi)'}</button>`}
       <button data-action="all-done" data-feed="${esc(sheet.feed)}" data-close="1">${icon('check')}Segna tutti come ascoltati</button>
       <button data-action="none-done" data-feed="${esc(sheet.feed)}" data-close="1">${icon('refresh')}Segna tutti come da ascoltare</button>
@@ -1852,11 +2241,13 @@ function playerHtml() {
       <button class="icon-btn skip-hold" data-action="skiph" data-dir="1" aria-label="Avanti di 10 secondi (tieni premuto per 15 o 30)">${icon('fwd')}<span class="skip-n">10</span></button>
       <button class="icon-btn" data-action="next-track" ${nextInQueue() ? '' : 'disabled'} aria-label="Brano successivo">${icon('nextT')}</button>
     </div>
+    <div class="chap-box" id="chapBox" hidden></div>
     ${pv.sec ? `<div class="prev-box"><span>${previewing() ? `Anteprima: ${pv.sec} secondi per brano` : 'Ascolti tutto questo brano, poi riparte l\'anteprima'}</span><div class="row-actions">${previewing() ? `<button class="btn" data-action="prev-full">${icon('play')}Ascolta tutto</button>` : ''}<button class="btn ghost" data-action="prev-stop">${icon('close')}Stop anteprima</button></div></div>` : ''}
     <p class="hint skip-hint">Tieni premuto ⟲ o ⟳ per saltare 15 e poi 30 secondi.</p>
     <div class="row-actions del-row"><button class="btn ghost danger" data-action="del-cur">${icon('trash')}Elimina questo brano</button></div>
     <div class="opt-row"><span class="lbl">Ripeti questo brano · ${qRep(ep.id) === 1 ? 'no' : repLabel(qRep(ep.id))}</span>${repChips(ep.id)}</div>
-    <div class="opt-row"><span class="lbl">Velocità · ${String(S.settings.speed).replace('.', ',')}×</span><div class="chips">${SPEEDS.map((s) => `<button class="chip ${s === S.settings.speed ? 'on' : ''}" data-action="speed" data-v="${s}">${String(s).replace('.', ',')}×</button>`).join('')}</div></div>
+    <div class="opt-row"><span class="lbl">Velocità · ${fmtSpeed(curSpeed())}${podOpt(ep).speed ? ' · solo per questo podcast' : ''}</span><div class="chips">${SPEEDS.map((s) => `<button class="chip ${s === curSpeed() ? 'on' : ''}" data-action="speed" data-v="${s}">${fmtSpeed(s)}</button>`).join('')}</div>
+      ${ep.feed ? `<div class="chips"><button class="chip ${podOpt(ep).speed ? 'on' : ''}" data-action="pod-speed">${icon(podOpt(ep).speed ? 'check' : 'speed')}Ricorda per questo podcast</button><button class="chip" data-action="pod-opts" data-feed="${esc(ep.feed)}">${icon('fwd')}Salta sigla e finale${podOpt(ep).intro || podOpt(ep).outro ? ' · attivo' : ''}</button></div>` : ''}</div>
     ${HAS_FX ? `<div class="opt-row"><span class="lbl">Voce</span><div class="chips"><button class="chip ${S.settings.skipSil ? 'on' : ''}" data-action="fx" data-k="skipSil">${icon(S.settings.skipSil ? 'check' : 'fwd')}Salta i silenzi</button><button class="chip ${S.settings.boost ? 'on' : ''}" data-action="fx" data-k="boost">${icon(S.settings.boost ? 'check' : 'volume')}Voci più forti</button></div></div>` : ''}
     ${HAS_EQ ? `<div class="opt-row"><span class="lbl">Suono</span>${soundChips()}</div>` : ''}
     <div class="opt-row"><span class="lbl" id="sleepLbl">Timer di spegnimento · ${sleepLabel}</span><div class="chips">${[[0, 'Spento'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 ora'], [90, '1 ora e mezza'], [-1, 'Fine episodio']].map(([m, l]) => `<button class="chip ${(m === 0 && !sleepAt) || (m === -1 && sleepAt === -1) ? 'on' : ''}" data-action="sleep" data-m="${m}">${l}</button>`).join('')}</div></div>
@@ -1913,15 +2304,16 @@ function updateProgressUi() {
   const pos = live ? audio.currentTime : p.pos || 0;
   const dur = (live && audio.duration && isFinite(audio.duration)) ? audio.duration : p.dur || S.cur.dur || 0;
   $('#miniBar').style.width = dur ? (pos / dur) * 100 + '%' : '0';
-  $('#miniSub').textContent = `${S.cur.podTitle}${dur ? ' · ' + fmtTime(pos) + ' / ' + fmtTime(dur) : ''}${S.settings.speed !== 1 ? ' · ' + String(S.settings.speed).replace('.', ',') + '×' : ''}`;
+  $('#miniSub').textContent = `${S.cur.podTitle}${dur ? ' · ' + fmtTime(pos) + ' / ' + fmtTime(dur) : ''}${curSpeed() !== 1 ? ' · ' + fmtSpeed(curSpeed()) : ''}`;
   const sk = $('#seek');
   if (sk && !seeking) {
     sk.value = dur ? Math.round((pos / dur) * 1000) : 0;
     $('#tCur').textContent = fmtTime(pos);
-    $('#tLeft').textContent = '-' + fmtTime(Math.max(0, dur - pos) / (S.settings.speed || 1));
+    $('#tLeft').textContent = '-' + fmtTime(Math.max(0, dur - pos) / (curSpeed() || 1));
   }
+  tickChapters();
   if ('mediaSession' in navigator && live && dur && navigator.mediaSession.setPositionState) {
-    try { navigator.mediaSession.setPositionState({ duration: dur, position: Math.min(pos, dur), playbackRate: S.settings.speed }); } catch (e) { /* ignora */ }
+    try { navigator.mediaSession.setPositionState({ duration: dur, position: Math.min(pos, dur), playbackRate: curSpeed() }); } catch (e) { /* ignora */ }
   }
 }
 
@@ -2080,6 +2472,7 @@ function plShare(pl) {
 function plImportText(txt) {
   let d;
   try { d = JSON.parse(txt); } catch (e) { d = null; }
+  if (d && d.podgb === 'backup') { if (readBackup(txt)) openSheet({ type: 'restore', data: d }); else toast('Backup di una versione diversa di PodGB', 4000); return; }
   if (!d || d.podgb !== 'playlist' || !Array.isArray(d.items)) { toast('Questo file non è una playlist di PodGB', 4000); return; }
   const name = String(d.name || 'Playlist condivisa').trim().slice(0, 80) || 'Playlist condivisa';
   const items = d.items.filter((e) => e && typeof e.id === 'string' && typeof e.url === 'string' && /^https?:/.test(e.url)).map((e) => ({
@@ -2108,6 +2501,105 @@ function takeNativeImport() {
   if (t) plImportText(t);
 }
 
+/* ---------- Backup locale: tutto lo stato in un file (oltre alla sincronizzazione con GitHub) ---------- */
+const BACKUP_SETTINGS = ['speed', 'back', 'fwd', 'keepDl', 'qflow', 'qrep', 'qkeep', 'podOpts', 'notif', 'autoDl', 'previewSec', 'previewFrom', 'previewMix', 'boost', 'skipSil', 'level', 'eqOn', 'eqLv', 'autoBackup'];
+function backupData() {
+  const settings = {};
+  for (const k of BACKUP_SETTINGS) if (S.settings[k] !== undefined) settings[k] = S.settings[k];
+  return { ...syncPayload(), podgb: 'backup', app: IS_APP ? 'android ' + (window.PodGBAndroid.version ? window.PodGBAndroid.version() : '') : 'web', settings, hist: S.hist, cur: S.cur ? { ...slimEp(S.cur), image: S.cur.image || '' } : null };
+}
+const backupName = () => `podgb-backup-${dayKey(new Date())}.json`;
+function exportBackup() {
+  const json = JSON.stringify(backupData());
+  const n = backupName();
+  if (IS_APP && window.PodGBAndroid.shareFile) { window.PodGBAndroid.shareFile(json, n, 'Salva il backup di PodGB', 'Backup di PodGB: aprilo con PodGB per ripristinare iscrizioni, coda, playlist e posizioni.'); }
+  else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = n;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Backup scaricato: ' + n, 4000);
+  }
+  S.settings.lastBackup = Date.now(); persist('settings');
+}
+function backupToDownloads(silent) {
+  if (!IS_APP || !window.PodGBAndroid.saveDownload) return false;
+  const ok = window.PodGBAndroid.saveDownload(silent ? 'podgb-backup-automatico.json' : backupName(), JSON.stringify(backupData()));
+  if (ok) { S.settings.lastBackup = Date.now(); persist('settings'); }
+  if (!silent) toast(ok ? 'Backup salvato nella cartella Download/PodGB del telefono' : 'Non riesco a salvare nella cartella Download: usa "Condividi o salva il file"', 4500);
+  return ok;
+}
+/* Backup automatico settimanale nella cartella Download/PodGB (sovrascrive sempre lo stesso file) */
+function autoBackup() {
+  if (!S.settings.autoBackup || !S.subs.length) return;
+  if (Date.now() - (S.settings.lastBackup || 0) < 7 * 86400000) return;
+  if (IS_APP) backupToDownloads(true);
+}
+function readBackup(txt) {
+  let d = null;
+  try { d = JSON.parse(txt); } catch (e) { d = null; }
+  return d && d.podgb === 'backup' && d.v === 1 ? d : null;
+}
+function restoreBackup(d, mode) {
+  if (!d) return;
+  if (mode === 'replace') {
+    applyingRemote = true;
+    S.subs = (d.subs || []).map((x) => ({ ...x, lastFetched: 0 }));
+    S.subs.sort((a, b) => a.title.localeCompare(b.title, 'it'));
+    const keep = new Set(S.subs.map((x) => x.feedUrl));
+    for (const f of Object.keys(S.eps)) if (!keep.has(f)) delete S.eps[f];
+    S.removed = d.removed || {};
+    S.prog = d.prog || {};
+    S.queue = (d.queue?.items || []).map((e) => ({ ...e, podArt: e.art }));
+    S.queueT = Date.now();
+    S.playlists = (d.playlists || []).map((pl) => ({ id: pl.id, name: pl.name, t: Date.now(), items: (pl.items || []).map((e) => ({ ...e, podArt: e.art })) }));
+    S.plRemoved = d.plRemoved || {};
+    S.hist = d.hist || [];
+    touchPlaylists(true);
+    applyingRemote = false;
+    persist('subs', 'eps', 'removed', 'prog', 'queue', 'queueT', 'playlists', 'plRemoved', 'hist');
+    syncDirty = true; scheduleSync(3000);
+  } else {
+    mergeRemote(d);
+    syncDirty = true; scheduleSync(3000);
+  }
+  // impostazioni: nel ripristino completo tutte, nell'unione solo quelle che qui mancano
+  for (const [k, v] of Object.entries(d.settings || {})) if (BACKUP_SETTINGS.includes(k) && (mode === 'replace' || S.settings[k] === undefined)) S.settings[k] = v;
+  persist('settings');
+  if (IS_APP) {
+    if (HAS_FX) window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
+    if (HAS_EQ) { window.PodGBAndroid.setLevel(!!S.settings.level); window.PodGBAndroid.setEq(!!S.settings.eqOn, S.settings.eqLv || ''); }
+    if (window.PodGBAndroid.autoDl) window.PodGBAndroid.autoDl(Object.keys(S.settings.autoDl || {}).length > 0);
+    if (HAS_NOTIF) window.PodGBAndroid.notifyNew(anyNotif());
+    syncNative();
+  }
+  closeSheet(); go('subs');
+  toast(mode === 'replace' ? `Ripristinato: ${S.subs.length} podcast, ${S.queue.length} in coda, ${S.playlists.length} playlist. Scarico gli episodi…` : 'Backup unito ai dati di questo dispositivo. Scarico gli episodi…', 5000);
+  refreshAll(true);
+}
+function backupHtml() {
+  const last = S.settings.lastBackup ? new Date(S.settings.lastBackup).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  return `<div class="grabber"></div><h3>Backup</h3><div class="sub">Un file con iscrizioni, posizioni di ascolto, episodi ascoltati, coda, playlist, statistiche e impostazioni. Gli episodi si riscaricano dai feed. ${last ? 'Ultimo backup: ' + esc(last) + '.' : ''}</div>
+    <div class="section-label">Salva</div><div class="menu">
+      ${IS_APP && window.PodGBAndroid.saveDownload ? `<button data-action="backup-dl">${icon('download')}Salva nella cartella Download/PodGB</button>` : ''}
+      <button data-action="backup-share">${icon(IS_APP ? 'share' : 'download')}${IS_APP ? 'Condividi o salva il file (Drive, email…)' : 'Scarica il file di backup'}</button>
+      ${IS_APP && window.PodGBAndroid.saveDownload ? `<button data-action="backup-auto">${icon(S.settings.autoBackup ? 'check' : 'clock')}${S.settings.autoBackup ? 'Backup automatico ogni settimana: attivo' : 'Backup automatico ogni settimana in Download/PodGB'}</button>` : ''}
+      <button data-action="export-opml" ${S.subs.length ? '' : 'disabled'}>${icon('file')}Solo le iscrizioni in OPML (per altre app)</button>
+    </div>
+    <div class="section-label">Ripristina</div><div class="menu">
+      <label for="backupFile">${icon('upload')}Ripristina da un file di backup</label><input type="file" id="backupFile" accept=".json,.txt,application/json,text/plain" hidden>
+      <label for="opmlFile">${icon('upload')}Importa iscrizioni da OPML</label><input type="file" id="opmlFile" accept=".opml,.xml,text/xml,text/x-opml" hidden>
+    </div>`;
+}
+function restoreHtml() {
+  const d = sheet.data;
+  const when = d.at ? new Date(d.at).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  return `<div class="grabber"></div><h3>Ripristina il backup</h3><div class="sub">${when ? 'Del ' + esc(when) + ' · ' : ''}${(d.subs || []).length} podcast · ${(d.queue?.items || []).length} in coda · ${(d.playlists || []).length} playlist · ${Object.keys(d.prog || {}).length} posizioni</div>
+    <div class="menu"><button data-action="restore-do" data-m="merge">${icon('merge')}Unisci a quello che c'è qui (consigliato)</button>
+    <button data-action="restore-do" data-m="replace" class="danger">${icon('refresh')}${sheet.confirm ? 'Tocca di nuovo: sostituisco tutto' : 'Sostituisci tutto con il backup'}</button></div>
+    <p class="hint">Unisci tiene i dati più recenti tra questo dispositivo e il backup. Sostituisci rimette tutto com'era nel backup.</p>`;
+}
 function exportOpml() {
   const body = S.subs.map((s) => `    <outline type="rss" text="${esc(s.title)}" title="${esc(s.title)}" xmlUrl="${esc(s.feedUrl)}"/>`).join('\n');
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Iscrizioni PodGB</title></head>\n  <body>\n${body}\n  </body>\n</opml>\n`;
@@ -2208,7 +2700,12 @@ document.addEventListener('click', async (e) => {
     case 'pl-del': { const pl = plOf(b.dataset.pl); if (pl) { pl.items.splice(+b.dataset.i, 1); pl.t = Date.now(); persist('playlists'); render(); } break; }
     case 'pl-clean': { const pl = plOf(b.dataset.pl); if (pl) { const n = pl.items.length; pl.items = pl.items.filter((e) => !progOf(e).done); persist('playlists'); render(); toast(`Tolti ${n - pl.items.length} elementi`); } break; }
     case 'pl-remove': if (b.dataset.confirm) { S.playlists = S.playlists.filter((p) => p.id !== b.dataset.pl); persist('playlists'); closeSheet(); if (nav.stack[nav.stack.length - 1]?.view === 'pl') back(); else render(); toast('Playlist eliminata'); } else { b.dataset.confirm = '1'; b.textContent = 'Tocca di nuovo per eliminare'; } break;
-    case 'search-src': searchState = { ...searchState, src: b.dataset.src, error: '' }; render(); break;
+    case 'search-src': searchState = { ...searchState, src: b.dataset.src, error: '' }; render(); if (b.dataset.src === 'lib') setTimeout(() => $('#libQ')?.focus(), 50); break;
+    case 'lib-state': searchState.f.state = b.dataset.v; searchState.lim = 60; render(); break;
+    case 'lib-dl': searchState.f.dl = !searchState.f.dl; searchState.lim = 60; render(); break;
+    case 'lib-video': searchState.f.video = !searchState.f.video; searchState.lim = 60; render(); break;
+    case 'lib-dur': searchState.f.dur = searchState.f.dur === b.dataset.v ? '' : b.dataset.v; searchState.lim = 60; render(); break;
+    case 'lib-more': searchState.lim = (searchState.lim || 60) + 60; render(); break;
     case 'play': { const ep = findEp(b.dataset.id) || ytEp[b.dataset.id]; if (ep && remoteOn()) remoteCmd('play', ep); else if (ep && isYt(ep) && !YT_NATIVE) openVideo(ep); else if (ep) playEp(ep); break; }
     case 'newpipe': if (!window.PodGBAndroid.openIn(b.dataset.url, 'org.schabi.newpipe')) toast('NewPipe non è installata su questo telefono. Puoi scaricarla da F-Droid o dal sito newpipe.net.', 5000); break;
     case 'watch': { const ep = findEp(b.dataset.id) || sheetEp; if (ep) openVideo(ep); break; }
@@ -2224,7 +2721,7 @@ document.addEventListener('click', async (e) => {
     case 'prev-go': { const pl = b.dataset.pl ? plOf(b.dataset.pl) : null; startPreview(pl); break; }
     case 'prev-stop': stopPreview(); break;
     case 'prev-full': listenFull(); break;
-    case 'upd-check': toast('Controllo gli aggiornamenti…'); window.PodGBAndroid.checkUpdate(true); break;
+    case 'upd-check': toast('Controllo gli aggiornamenti…'); window.PodGBAndroid.checkUpdate(true); if (window.PodGBAndroid.ytEngineCheck) window.PodGBAndroid.ytEngineCheck(); break;
     case 'upd-later': S.settings.updSkip = updInfo?.versionCode || 0; persist('settings'); closeSheet(); toast('Te lo ricordo alla prossima versione. Puoi aggiornare quando vuoi da Iscrizioni → ⋮'); break;
     case 'upd-go': if (updInfo) { if (window.PodGBAndroid.installUpdate(updInfo.apk, updInfo.versionName)) { closeSheet(); toast('Scarico l\'aggiornamento: al termine Android chiede di installarlo', 6000); } else toast('Consenti a PodGB di installare app, poi torna qui e tocca di nuovo "Aggiorna ora"', 7000); } break;
     case 'q-rep': setRep(b.dataset.id, +b.dataset.n); break;
@@ -2299,6 +2796,24 @@ document.addEventListener('click', async (e) => {
     case 'stats-sheet': if (IS_APP) syncNow(false); openSheet({ type: 'stats' }); break;
     case 'stats-range': sheet.range = +b.dataset.r; renderSheet(); break;
     case 'sleep': setSleep(+b.dataset.m); break;
+    case 'chap-prev': chapterJump(-1); break;
+    case 'pod-speed': togglePodSpeed(); break;
+    case 'backup-sheet': openSheet({ type: 'backup' }); break;
+    case 'backup-share': exportBackup(); break;
+    case 'backup-dl': backupToDownloads(false); renderSheet(); break;
+    case 'backup-auto': S.settings.autoBackup = !S.settings.autoBackup; persist('settings'); if (S.settings.autoBackup) { S.settings.lastBackup = 0; backupToDownloads(true); toast('Ogni settimana salvo il backup in Download/PodGB/podgb-backup-automatico.json', 5000); } renderSheet(); break;
+    case 'restore-do': if (sheet?.type === 'restore') { if (b.dataset.m === 'replace' && !sheet.confirm) { sheet.confirm = 1; renderSheet(); break; } restoreBackup(sheet.data, b.dataset.m); } break;
+    case 'pod-notif': setNotif(b.dataset.feed); break;
+    case 'notif-all': setNotif(''); break;
+    case 'pod-opts': openSheet({ type: 'pod-opts', feed: b.dataset.feed }); break;
+    case 'pod-opt': if (sheet?.type === 'pod-opts') { setPodOpt(sheet.feed, b.dataset.k, +b.dataset.v); renderSheet(); } break;
+    case 'chap-next': chapterJump(1); break;
+    case 'chap-list': { const ep = sheetEp || S.cur; if (ep) openSheet({ type: 'chapters', ep }); break; }
+    case 'chap-go': { const ep = sheet?.ep; if (ep) { if (ep.id !== S.cur?.id) closeSheet(); playAt(ep, +b.dataset.t); if (sheet?.type === 'chapters') setTimeout(renderSheet, 300); } break; }
+    case 'tr-open': { const ep = sheetEp || S.cur; if (ep) openSheet({ type: 'transcript', ep, follow: ep.id === S.cur?.id }); break; }
+    case 'tr-go': { const ep = sheet?.ep; if (ep) { playAt(ep, +b.dataset.t); if (sheet) { sheet.follow = true; setTimeout(renderSheet, 300); } } break; }
+    case 'tr-follow': if (sheet?.type === 'transcript') { sheet.follow = !sheet.follow; renderSheet(); } break;
+    case 'open-player': if (S.cur) openSheet({ type: 'player' }); break;
   }
 });
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => go(t.dataset.tab)));
@@ -2320,9 +2835,11 @@ document.addEventListener('submit', (e) => {
   if (e.target.id === 'rssForm') addByUrl($('#rssUrl').value);
   if (e.target.id === 'syncForm') { S.sync = { token: $('#syncToken').value.trim(), gistId: '', last: 0, error: '' }; persist('sync'); syncNow(true); }
 });
-let eqT = 0;
+let eqT = 0, trT = 0, libT = 0;
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') searchState.q = e.target.value;
+  if (e.target.id === 'libQ') { searchState.lq = e.target.value; searchState.lim = 60; clearTimeout(libT); libT = setTimeout(() => { const pos = e.target.selectionStart; render(); const i = $('#libQ'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) { /* ignora */ } } }, 250); }
+  if (e.target.id === 'trQ' && sheet?.type === 'transcript') { sheet.q = e.target.value; sheet.follow = false; clearTimeout(trT); trT = setTimeout(renderSheet, 200); }
   if (e.target.classList.contains('eq-r') && eqState?.bands) {
     const i = +e.target.dataset.band; eqState.bands[i].v = +e.target.value;
     const d = $('#eqDb' + i); if (d) d.textContent = fmtDb(+e.target.value);
@@ -2345,7 +2862,9 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.id === 'opmlFile' && e.target.files[0]) { closeSheet(); importOpml(e.target.files[0]); }
   if (e.target.id === 'npFile' && e.target.files[0]) { closeSheet(); importNewPipe(e.target.files[0]); }
+  if (e.target.id === 'libPod') { searchState.f.pod = e.target.value; searchState.lim = 60; render(); }
   if (e.target.id === 'splitAt' && sheet?.type === 'pl-split' && e.target.value) { sheet.sp = { ...sheet.sp, mode: 'at', n: +e.target.value }; renderSheet(); }
+  if (e.target.id === 'backupFile' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; const d = readBackup(await f.text()); if (d) openSheet({ type: 'restore', data: d }); else toast('Questo file non è un backup di PodGB', 4000); }
   if (e.target.id === 'plFile' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; plImportText(await f.text()); }
 });
 document.addEventListener('keydown', (e) => {
@@ -2385,6 +2904,9 @@ function syncNative() {
         auto: S.settings.autoDl || {},
         qflow: S.settings.qflow || 'top',
         qrep: S.settings.qrep || {},
+        podOpts: S.settings.podOpts || {},
+        speed: S.settings.speed || 1,
+        notif: S.settings.notif || {},
         prog
       };
       window.PodGBAndroid.sync(JSON.stringify(lib));
@@ -2407,6 +2929,8 @@ window.__podgbNative = (type, d) => {
   if (type === 'videonext' && d.ep) { const e = S.queue.find((q) => q.id === d.ep.id) || findEp(d.ep.id) || d.ep; playQueueItem({ ...e, qmode: 'video' }); return; }
   if (type === 'npbackup') { importNewPipeBackup(d || {}); return; }
   if (type === 'plimport') { takeNativeImport(); return; }
+  if (type === 'queued') { takePendingQueue(); return; }
+  if (type === 'ytengine') { if (d.updated) toast('YouTube aggiornato: NewPipe Extractor ' + (d.info || ''), 4500); return; }
   if (type === 'queue') { if (d.fresh) for (const e of d.items || []) if (S.prog[e.id]?.done) S.prog[e.id] = { ...S.prog[e.id], done: false, pos: 0, t: Date.now() };
     S.queue = (d.items || []).map((e) => findEp(e.id) || e); applyingRemote = true; persist('queue'); if (d.fresh) persist('prog'); applyingRemote = false; render(); return; }
   if (type === 'update') { onUpdateInfo(d); return; }
@@ -2590,13 +3114,15 @@ setInterval(() => { if (!document.hidden) syncNow(false); }, 180000);
     if (HAS_FX) window.PodGBAndroid.setAudioOpts(!!S.settings.boost, !!S.settings.skipSil);
     if (HAS_EQ) { window.PodGBAndroid.setLevel(!!S.settings.level); window.PodGBAndroid.setEq(!!S.settings.eqOn, S.settings.eqLv || ''); }
     if (window.PodGBAndroid.autoDl) window.PodGBAndroid.autoDl(Object.keys(S.settings.autoDl || {}).length > 0);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { mergeAutoDownloads(); readNativeSleep(); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { mergeAutoDownloads(); readNativeSleep(); takePendingQueue(); } });
+    if (HAS_NOTIF) window.PodGBAndroid.notifyNew(anyNotif());
   }
   if (IS_APP && S.settings.remoteHost && window.PodGBAndroid.remoteHost) window.PodGBAndroid.remoteHost(true);
   scheduleSync(1500);
   go(S.subs.length ? 'new' : 'search');
   updateMini();
-  appReady = true; takeNativeImport();
+  appReady = true; takeNativeImport(); takePendingQueue();
+  setTimeout(autoBackup, 8000);
   const stale = S.subs.some((s) => Date.now() - (s.lastFetched || 0) > 3600000);
   if (stale && navigator.onLine !== false) refreshAll(true);
 })();
